@@ -1,0 +1,18 @@
+# Logs temporários
+*.log
+
+# Pastas geradas automaticamente pelo Unity
+ArkonUnity/[Ll]ibrary/
+ArkonUnity/[Tt]emp/
+ArkonUnity/[Oo]bj/
+ArkonUnity/[Bb]uild/
+ArkonUnity/[Bb]uilds/
+ArkonUnity/[Ll]ogs/
+ArkonUnity/[Uu]ser[Ss]ettings/
+ArkonUnity/.vs/
+ArkonUnity/.idea/
+ArkonUnity/*.csproj
+ArkonUnity/*.sln
+ArkonUnity/*.suo
+ArkonUnity/*.user
+ArkonUnity/*.userprefs

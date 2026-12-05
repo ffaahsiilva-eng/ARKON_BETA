@@ -1,0 +1,45 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>ARKON</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <canvas id="gameCanvas"></canvas>
+
+  <!-- HUD Inferior Esquerdo (exatamente como no vídeo) -->
+  <div id="hud-left">
+    <div class="bar-panel">
+      <div class="bar-track energy-track">
+        <div id="energy-fill" class="bar-fill energy-fill" style="width: 100%"></div>
+        <span id="energy-text" class="bar-label">100%</span>
+      </div>
+      <div class="bar-track hp-track">
+        <div id="hp-fill" class="bar-fill hp-fill" style="width: 100%"></div>
+        <span id="hp-text" class="bar-label">90/90</span>
+      </div>
+    </div>
+  </div>
+
+  <!-- HUD Inferior Direito (DESPERTAR pronto) -->
+  <div id="hud-right">
+    <div id="despertar-box" class="despertar-box ready">
+      <span class="despertar-title">DESPERTAR</span>
+      <span id="despertar-status" class="despertar-status">pronto</span>
+    </div>
+  </div>
+
+  <!-- Overlay de Game Over / Vitória discreto -->
+  <div id="game-overlay" class="game-overlay hidden">
+    <div class="overlay-card">
+      <h1 id="overlay-title">VOCÊ CAIU</h1>
+      <p id="overlay-subtitle">Pressione R ou clique para reiniciar</p>
+      <button id="restart-btn" type="button">Reiniciar</button>
+    </div>
+  </div>
+
+  <script type="module" src="js/main.js"></script>
+</body>
+</html>
