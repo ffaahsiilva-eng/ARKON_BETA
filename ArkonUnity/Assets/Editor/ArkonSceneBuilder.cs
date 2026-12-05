@@ -152,24 +152,48 @@ namespace Arkon.Editor
             var visual = new GameObject("Visual");
             visual.transform.SetParent(root.transform, false);
 
-            Material coatMat = CreateColorMat("PlayerCoatMat", toon, new Color(0.45f, 0.42f, 0.39f), 0.024f);
-            Material capeMat = CreateColorMat("PlayerCapeMat", toon, new Color(0.35f, 0.32f, 0.29f), 0.024f);
-            Material hatMat = CreateColorMat("PlayerHatMat", toon, new Color(0.24f, 0.22f, 0.20f), 0.022f);
-            Material shaftMat = CreateColorMat("HalberdShaftMat", toon, new Color(0.25f, 0.27f, 0.32f), 0.015f);
-            Material bladeMat = CreateColorMat("HalberdBladeMat", toon, new Color(0.84f, 0.88f, 0.94f), 0.015f);
+            var glbPrefab = AssetDatabase.LoadAssetAtPath<GameObject>("Assets/Models/CharInicial.glb");
+            if (glbPrefab != null)
+            {
+                var model = (GameObject)PrefabUtility.InstantiatePrefab(glbPrefab, visual.transform);
+                model.name = "CharInicialModel";
+                model.transform.localPosition = Vector3.zero;
+                model.transform.localRotation = Quaternion.identity;
 
-            // Sobretudo longo
-            CreatePart(visual.transform, "Coat", PrimitiveType.Cylinder, new Vector3(0f, 0.65f, 0f), new Vector3(0.56f, 0.65f, 0.56f), coatMat);
-            // Capa / ombros
-            CreatePart(visual.transform, "Cape", PrimitiveType.Sphere, new Vector3(0f, 1.25f, 0f), new Vector3(0.62f, 0.38f, 0.52f), capeMat);
-            // Cabeça + Chapéu/Capuz
-            CreatePart(visual.transform, "Head", PrimitiveType.Sphere, new Vector3(0f, 1.62f, 0f), new Vector3(0.34f, 0.34f, 0.34f), hatMat);
-            CreatePart(visual.transform, "HatBrim", PrimitiveType.Cylinder, new Vector3(0f, 1.72f, 0f), new Vector3(0.58f, 0.04f, 0.58f), hatMat);
-            CreatePart(visual.transform, "HatTop", PrimitiveType.Cube, new Vector3(0f, 1.86f, 0f), new Vector3(0.28f, 0.22f, 0.28f), hatMat);
+                // Normaliza altura para ~1.85m e apoia os pés em y = 0
+                var renderers = model.GetComponentsInChildren<Renderer>();
+                if (renderers.Length > 0)
+                {
+                    Bounds b = renderers[0].bounds;
+                    for (int i = 1; i < renderers.Length; i++) b.Encapsulate(renderers[i].bounds);
+                    if (b.size.y > 0.001f)
+                    {
+                        float scaleFactor = 1.85f / b.size.y;
+                        model.transform.localScale = Vector3.one * scaleFactor;
+                        // Recalcula após escalar para encostar no chão
+                        Bounds b2 = renderers[0].bounds;
+                        for (int i = 1; i < renderers.Length; i++) b2.Encapsulate(renderers[i].bounds);
+                        model.transform.position += new Vector3(0f, -b2.min.y, 0f);
+                    }
+                }
+            }
+            else
+            {
+                Material coatMat = CreateColorMat("PlayerCoatMat", toon, new Color(0.45f, 0.42f, 0.39f), 0.024f);
+                Material capeMat = CreateColorMat("PlayerCapeMat", toon, new Color(0.35f, 0.32f, 0.29f), 0.024f);
+                Material hatMat = CreateColorMat("PlayerHatMat", toon, new Color(0.24f, 0.22f, 0.20f), 0.022f);
+                Material shaftMat = CreateColorMat("HalberdShaftMat", toon, new Color(0.25f, 0.27f, 0.32f), 0.015f);
+                Material bladeMat = CreateColorMat("HalberdBladeMat", toon, new Color(0.84f, 0.88f, 0.94f), 0.015f);
 
-            // Lança / Alabarda apontada para frente (+Z)
-            CreatePart(visual.transform, "HalberdShaft", PrimitiveType.Cylinder, new Vector3(0.28f, 1.05f, 0.55f), new Vector3(0.06f, 1.05f, 0.06f), shaftMat, Quaternion.Euler(90f, 0f, 0f));
-            CreatePart(visual.transform, "HalberdTip", PrimitiveType.Cube, new Vector3(0.28f, 1.05f, 1.68f), new Vector3(0.12f, 0.06f, 0.36f), bladeMat);
+                // Fallback caso CharInicial.glb ainda esteja sendo importado pelo glTFast
+                CreatePart(visual.transform, "Coat", PrimitiveType.Cylinder, new Vector3(0f, 0.65f, 0f), new Vector3(0.56f, 0.65f, 0.56f), coatMat);
+                CreatePart(visual.transform, "Cape", PrimitiveType.Sphere, new Vector3(0f, 1.25f, 0f), new Vector3(0.62f, 0.38f, 0.52f), capeMat);
+                CreatePart(visual.transform, "Head", PrimitiveType.Sphere, new Vector3(0f, 1.62f, 0f), new Vector3(0.34f, 0.34f, 0.34f), hatMat);
+                CreatePart(visual.transform, "HatBrim", PrimitiveType.Cylinder, new Vector3(0f, 1.72f, 0f), new Vector3(0.58f, 0.04f, 0.58f), hatMat);
+                CreatePart(visual.transform, "HatTop", PrimitiveType.Cube, new Vector3(0f, 1.86f, 0f), new Vector3(0.28f, 0.22f, 0.28f), hatMat);
+                CreatePart(visual.transform, "HalberdShaft", PrimitiveType.Cylinder, new Vector3(0.28f, 1.05f, 0.55f), new Vector3(0.06f, 1.05f, 0.06f), shaftMat, Quaternion.Euler(90f, 0f, 0f));
+                CreatePart(visual.transform, "HalberdTip", PrimitiveType.Cube, new Vector3(0.28f, 1.05f, 1.68f), new Vector3(0.12f, 0.06f, 0.36f), bladeMat);
+            }
 
             var playerComp = root.AddComponent<ArkonPlayer>();
             playerComp.visualRoot = visual.transform;
