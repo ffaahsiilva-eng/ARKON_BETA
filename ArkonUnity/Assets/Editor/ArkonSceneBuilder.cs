@@ -2,6 +2,8 @@ using System.IO;
 using UnityEditor;
 using UnityEditor.SceneManagement;
 using UnityEngine;
+using UnityEngine.Rendering;
+using UnityEngine.Rendering.Universal;
 
 namespace Arkon.Editor
 {
@@ -17,14 +19,16 @@ namespace Arkon.Editor
             EnsureDir("Assets/Textures");
             EnsureDir("Assets/Materials");
             EnsureDir("Assets/Scenes");
+            EnsureDir("Assets/Settings");
 
+            SetupURPAsset();
             GenerateTextures();
             AssetDatabase.Refresh();
 
             var scene = EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
 
             Shader toonShader = Shader.Find("Arkon/ToonOutline");
-            if (toonShader == null) toonShader = Shader.Find("Standard");
+            if (toonShader == null) toonShader = Shader.Find("Universal Render Pipeline/Lit");
 
             // Materiais
             Material floorMat = CreateTexturedMat("StoneFloorMat", toonShader, $"{TexDir}/StoneFloor.png", new Color(0.88f, 0.90f, 0.96f), 0.0f);
@@ -277,6 +281,30 @@ namespace Arkon.Editor
             return hudGo.AddComponent<ArkonHUD>();
         }
 
+        private static void SetupURPAsset()
+        {
+            const string rendererPath = "Assets/Settings/ArkonURPRenderer.asset";
+            const string pipelinePath = "Assets/Settings/ArkonURP.asset";
+
+            var rendererData = AssetDatabase.LoadAssetAtPath<UniversalRendererData>(rendererPath);
+            if (rendererData == null)
+            {
+                rendererData = ScriptableObject.CreateInstance<UniversalRendererData>();
+                AssetDatabase.CreateAsset(rendererData, rendererPath);
+            }
+
+            var urpAsset = AssetDatabase.LoadAssetAtPath<UniversalRenderPipelineAsset>(pipelinePath);
+            if (urpAsset == null)
+            {
+                urpAsset = UniversalRenderPipelineAsset.Create(rendererData);
+                AssetDatabase.CreateAsset(urpAsset, pipelinePath);
+            }
+
+            GraphicsSettings.defaultRenderPipeline = urpAsset;
+            QualitySettings.renderPipeline = urpAsset;
+            AssetDatabase.SaveAssets();
+        }
+
         private static GameObject CreateDespertarCircleObj()
         {
             var go = GameObject.CreatePrimitive(PrimitiveType.Quad);
@@ -285,16 +313,7 @@ namespace Arkon.Editor
             go.transform.rotation = Quaternion.Euler(90f, 0f, 0f);
             go.transform.localScale = new Vector3(6.2f, 6.2f, 1f);
 
-            var mat = new Material(Shader.Find("Particles/Standard Unlit"));
-            mat.SetFloat("_Mode", 2);
-            mat.SetInt("_SrcBlend", (int)UnityEngine.Rendering.BlendMode.SrcAlpha);
-            mat.SetInt("_DstBlend", (int)UnityEngine.Rendering.BlendMode.One);
-            mat.SetInt("_ZWrite", 0);
-            mat.EnableKeyword("_ALPHABLEND_ON");
-            mat.renderQueue = 3000;
-            mat.mainTexture = AssetDatabase.LoadAssetAtPath<Texture2D>($"{TexDir}/DespertarCircle.png");
-            mat.color = new Color(0.35f, 0.90f, 1f, 0.95f);
-            AssetDatabase.CreateAsset(mat, $"{MatDir}/DespertarCircleMat.mat");
+            var mat = CreateURPTransparentMat("DespertarCircleMat", $"{TexDir}/DespertarCircle.png", new Color(0.35f, 0.90f, 1f, 0.95f), true);
             go.GetComponent<Renderer>().sharedMaterial = mat;
             go.SetActive(false);
             return go;
@@ -364,7 +383,12 @@ namespace Arkon.Editor
             shape.angle = 12f;
 
             var psRend = psGo.GetComponent<ParticleSystemRenderer>();
-            psRend.sharedMaterial = CreateEmissiveMat("FireParticleMat", new Color(1f, 0.6f, 0.15f), new Color(1f, 0.5f, 0.1f) * 2f);
+            var fireMat = new Material(Shader.Find("Universal Render Pipeline/Particles/Unlit"));
+            fireMat.SetFloat("_Surface", 1f);
+            fireMat.SetFloat("_Blend", 2f); // Additive
+            fireMat.SetColor("_BaseColor", new Color(1f, 0.62f, 0.16f, 0.9f));
+            AssetDatabase.CreateAsset(fireMat, $"{MatDir}/FireParticleMat.mat");
+            psRend.sharedMaterial = fireMat;
 
             var lGo = new GameObject("FireLight");
             lGo.transform.SetParent(root.transform, false);
@@ -397,17 +421,30 @@ namespace Arkon.Editor
             go.transform.rotation = Quaternion.Euler(90f, 0f, 0f);
             go.transform.localScale = new Vector3(scale.x, scale.z, 1f);
 
-            var mat = new Material(Shader.Find(emissive ? "Particles/Standard Unlit" : "Standard"));
-            mat.SetFloat("_Mode", 2);
-            mat.SetInt("_SrcBlend", (int)UnityEngine.Rendering.BlendMode.SrcAlpha);
-            mat.SetInt("_DstBlend", (int)UnityEngine.Rendering.BlendMode.OneMinusSrcAlpha);
-            mat.SetInt("_ZWrite", 0);
-            mat.EnableKeyword("_ALPHABLEND_ON");
-            mat.renderQueue = 2900;
-            mat.mainTexture = AssetDatabase.LoadAssetAtPath<Texture2D>(texPath);
-            AssetDatabase.CreateAsset(mat, $"{MatDir}/{name}Mat.mat");
+            var mat = CreateURPTransparentMat($"{name}Mat", texPath, Color.white, false);
             go.GetComponent<Renderer>().sharedMaterial = mat;
             return go;
+        }
+
+        private static Material CreateURPTransparentMat(string name, string texPath, Color col, bool additive)
+        {
+            Shader s = Shader.Find("Universal Render Pipeline/Unlit");
+            if (s == null) s = Shader.Find("Unlit/Transparent");
+            var mat = new Material(s);
+            mat.SetFloat("_Surface", 1f); // Transparent
+            mat.SetFloat("_Blend", additive ? 2f : 0f);
+            mat.SetInt("_SrcBlend", (int)BlendMode.SrcAlpha);
+            mat.SetInt("_DstBlend", (int)(additive ? BlendMode.One : BlendMode.OneMinusSrcAlpha));
+            mat.SetInt("_ZWrite", 0);
+            mat.EnableKeyword("_SURFACE_TYPE_TRANSPARENT");
+            mat.renderQueue = 3000;
+            var tex = AssetDatabase.LoadAssetAtPath<Texture2D>(texPath);
+            mat.mainTexture = tex;
+            if (mat.HasProperty("_BaseMap")) mat.SetTexture("_BaseMap", tex);
+            if (mat.HasProperty("_BaseColor")) mat.SetColor("_BaseColor", col);
+            mat.color = col;
+            AssetDatabase.CreateAsset(mat, $"{MatDir}/{name}.mat");
+            return mat;
         }
 
         private static void CreateGreenCrystal(Transform parent, Vector3 pos, Material crystalMat, Material stoneMat)
@@ -480,7 +517,10 @@ namespace Arkon.Editor
 
         private static Material CreateEmissiveMat(string name, Color col, Color emission)
         {
-            var mat = new Material(Shader.Find("Standard"));
+            Shader s = Shader.Find("Universal Render Pipeline/Lit");
+            if (s == null) s = Shader.Find("Standard");
+            var mat = new Material(s);
+            if (mat.HasProperty("_BaseColor")) mat.SetColor("_BaseColor", col);
             mat.color = col;
             mat.EnableKeyword("_EMISSION");
             mat.SetColor("_EmissionColor", emission);

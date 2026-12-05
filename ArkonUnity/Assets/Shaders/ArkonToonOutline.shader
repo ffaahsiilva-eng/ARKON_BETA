@@ -2,8 +2,10 @@ Shader "Arkon/ToonOutline"
 {
     Properties
     {
-        _Color ("Base Color", Color) = (1,1,1,1)
-        _MainTex ("Texture", 2D) = "white" {}
+        _BaseColor ("Base Color", Color) = (1,1,1,1)
+        _Color ("Base Color (Legacy)", Color) = (1,1,1,1)
+        _BaseMap ("Texture", 2D) = "white" {}
+        _MainTex ("Texture (Legacy)", 2D) = "white" {}
         _OutlineColor ("Outline Color", Color) = (0.03, 0.03, 0.05, 1)
         _OutlineWidth ("Outline Width", Range(0.0, 0.08)) = 0.022
         _ShadowTint ("Shadow Tint", Color) = (0.55, 0.57, 0.65, 1)
@@ -12,168 +14,138 @@ Shader "Arkon/ToonOutline"
 
     SubShader
     {
-        Tags { "RenderType"="Opaque" "Queue"="Geometry" }
+        Tags { "RenderType"="Opaque" "RenderPipeline"="UniversalPipeline" "Queue"="Geometry" }
 
-        // Pass 1: Base Cel-Shaded Lighting
+        // Pass 1: Cel-Shaded Forward + Additional Point Lights (URP)
         Pass
         {
-            Tags { "LightMode"="ForwardBase" }
+            Name "ForwardLit"
+            Tags { "LightMode"="UniversalForward" }
             Cull Back
 
-            CGPROGRAM
+            HLSLPROGRAM
             #pragma vertex vert
             #pragma fragment frag
-            #pragma multi_compile_fwdbase
-            #include "UnityCG.cginc"
-            #include "Lighting.cginc"
+            #pragma multi_compile _ _ADDITIONAL_LIGHTS
+            #pragma multi_compile _ _ADDITIONAL_LIGHTS_VERTEX
 
-            struct appdata
+            #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Core.hlsl"
+            #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Lighting.hlsl"
+
+            struct Attributes
             {
-                float4 vertex : POSITION;
-                float3 normal : NORMAL;
+                float4 positionOS : POSITION;
+                float3 normalOS : NORMAL;
                 float2 uv : TEXCOORD0;
             };
 
-            struct v2f
+            struct Varyings
             {
-                float4 pos : SV_POSITION;
+                float4 positionHCS : SV_POSITION;
                 float2 uv : TEXCOORD0;
                 float3 worldNormal : TEXCOORD1;
                 float3 worldPos : TEXCOORD2;
             };
 
-            sampler2D _MainTex;
-            float4 _MainTex_ST;
-            fixed4 _Color;
-            fixed4 _ShadowTint;
-            fixed4 _Emission;
+            TEXTURE2D(_MainTex);
+            SAMPLER(sampler_MainTex);
 
-            v2f vert(appdata v)
+            CBUFFER_START(UnityPerMaterial)
+                float4 _MainTex_ST;
+                half4 _Color;
+                half4 _OutlineColor;
+                float _OutlineWidth;
+                half4 _ShadowTint;
+                half4 _Emission;
+            CBUFFER_END
+
+            Varyings vert(Attributes IN)
             {
-                v2f o;
-                o.pos = UnityObjectToClipPos(v.vertex);
-                o.uv = TRANSFORM_TEX(v.uv, _MainTex);
-                o.worldNormal = UnityObjectToWorldNormal(v.normal);
-                o.worldPos = mul(unity_ObjectToWorld, v.vertex).xyz;
-                return o;
+                Varyings OUT;
+                VertexPositionInputs posInputs = GetVertexPositionInputs(IN.positionOS.xyz);
+                VertexNormalInputs normInputs = GetVertexNormalInputs(IN.normalOS);
+                OUT.positionHCS = posInputs.positionCS;
+                OUT.worldPos = posInputs.positionWS;
+                OUT.worldNormal = normInputs.normalWS;
+                OUT.uv = TRANSFORM_TEX(IN.uv, _MainTex);
+                return OUT;
             }
 
-            fixed4 frag(v2f i) : SV_Target
+            half4 frag(Varyings IN) : SV_Target
             {
-                fixed4 tex = tex2D(_MainTex, i.uv) * _Color;
-                float3 normal = normalize(i.worldNormal);
-                float3 lightDir = normalize(_WorldSpaceLightPos0.xyz);
-                float ndotl = dot(normal, lightDir);
+                half4 tex = SAMPLE_TEXTURE2D(_MainTex, sampler_MainTex, IN.uv) * _Color;
+                float3 normal = normalize(IN.worldNormal);
+
+                Light mainLight = GetMainLight();
+                float ndotl = dot(normal, mainLight.direction);
                 float toon = smoothstep(0.05, 0.18, ndotl);
+                half3 lit = lerp(tex.rgb * _ShadowTint.rgb, tex.rgb * mainLight.color, toon);
 
-                fixed3 lit = lerp(tex.rgb * _ShadowTint.rgb, tex.rgb * _LightColor0.rgb, toon);
-                fixed3 ambient = ShadeSH9(half4(normal, 1)) * tex.rgb * 0.65;
-                fixed3 col = lit + ambient + _Emission.rgb;
-                return fixed4(col, 1.0);
+                // Point lights (Postes, Braseiros, Cristal Verde, Despertar)
+                #ifdef _ADDITIONAL_LIGHTS
+                uint lightCount = GetAdditionalLightsCount();
+                for (uint li = 0u; li < lightCount; ++li)
+                {
+                    Light addLight = GetAdditionalLight(li, IN.worldPos);
+                    float addNdotL = max(0.0, dot(normal, addLight.direction));
+                    float addToon = smoothstep(0.02, 0.28, addNdotL);
+                    lit += tex.rgb * addLight.color * addLight.distanceAttenuation * addToon;
+                }
+                #endif
+
+                half3 ambient = SampleSH(normal) * tex.rgb * 0.55;
+                half3 finalCol = lit + ambient + _Emission.rgb;
+                return half4(finalCol, 1.0);
             }
-            ENDCG
+            ENDHLSL
         }
 
-        // Pass 2: Point Lights (Postes, Braseiros, Cristal, Despertar)
+        // Pass 2: Comic Black Ink Outline
         Pass
         {
-            Tags { "LightMode"="ForwardAdd" }
-            Blend One One
-            ZWrite Off
-
-            CGPROGRAM
-            #pragma vertex vert
-            #pragma fragment frag
-            #pragma multi_compile_fwdadd
-            #include "UnityCG.cginc"
-            #include "Lighting.cginc"
-            #include "AutoLight.cginc"
-
-            struct appdata
-            {
-                float4 vertex : POSITION;
-                float3 normal : NORMAL;
-                float2 uv : TEXCOORD0;
-            };
-
-            struct v2f
-            {
-                float4 pos : SV_POSITION;
-                float2 uv : TEXCOORD0;
-                float3 worldNormal : TEXCOORD1;
-                float3 worldPos : TEXCOORD2;
-                LIGHTING_COORDS(3, 4)
-            };
-
-            sampler2D _MainTex;
-            float4 _MainTex_ST;
-            fixed4 _Color;
-
-            v2f vert(appdata v)
-            {
-                v2f o;
-                o.pos = UnityObjectToClipPos(v.vertex);
-                o.uv = TRANSFORM_TEX(v.uv, _MainTex);
-                o.worldNormal = UnityObjectToWorldNormal(v.normal);
-                o.worldPos = mul(unity_ObjectToWorld, v.vertex).xyz;
-                TRANSFER_VERTEX_TO_FRAGMENT(o);
-                return o;
-            }
-
-            fixed4 frag(v2f i) : SV_Target
-            {
-                fixed4 tex = tex2D(_MainTex, i.uv) * _Color;
-                float3 normal = normalize(i.worldNormal);
-                float3 lightDir = normalize(_WorldSpaceLightPos0.xyz - i.worldPos);
-                float ndotl = max(0.0, dot(normal, lightDir));
-                float atten = LIGHT_ATTENUATION(i);
-                float toon = smoothstep(0.02, 0.25, ndotl);
-                fixed3 col = tex.rgb * _LightColor0.rgb * toon * atten;
-                return fixed4(col, 1.0);
-            }
-            ENDCG
-        }
-
-        // Pass 3: Crisp Comic Ink Outline
-        Pass
-        {
-            Name "OUTLINE"
+            Name "Outline"
+            Tags { "LightMode"="SRPDefaultUnlit" }
             Cull Front
 
-            CGPROGRAM
+            HLSLPROGRAM
             #pragma vertex vert
             #pragma fragment frag
-            #include "UnityCG.cginc"
+            #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Core.hlsl"
 
-            struct appdata
+            struct Attributes
             {
-                float4 vertex : POSITION;
-                float3 normal : NORMAL;
+                float4 positionOS : POSITION;
+                float3 normalOS : NORMAL;
             };
 
-            struct v2f
+            struct Varyings
             {
-                float4 pos : SV_POSITION;
+                float4 positionHCS : SV_POSITION;
             };
 
-            float _OutlineWidth;
-            fixed4 _OutlineColor;
+            CBUFFER_START(UnityPerMaterial)
+                float4 _MainTex_ST;
+                half4 _Color;
+                half4 _OutlineColor;
+                float _OutlineWidth;
+                half4 _ShadowTint;
+                half4 _Emission;
+            CBUFFER_END
 
-            v2f vert(appdata v)
+            Varyings vert(Attributes IN)
             {
-                v2f o;
-                float3 norm = normalize(v.normal);
-                float4 extruded = v.vertex + float4(norm * _OutlineWidth, 0.0);
-                o.pos = UnityObjectToClipPos(extruded);
-                return o;
+                Varyings OUT;
+                float3 extruded = IN.positionOS.xyz + normalize(IN.normalOS) * _OutlineWidth;
+                OUT.positionHCS = TransformObjectToHClip(extruded);
+                return OUT;
             }
 
-            fixed4 frag(v2f i) : SV_Target
+            half4 frag(Varyings IN) : SV_Target
             {
                 return _OutlineColor;
             }
-            ENDCG
+            ENDHLSL
         }
     }
-    Fallback "Standard"
+    Fallback "Universal Render Pipeline/Lit"
 }
