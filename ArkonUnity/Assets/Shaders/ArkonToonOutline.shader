@@ -12,11 +12,11 @@ Shader "Arkon/ToonOutline"
         _Emission ("Emission", Color) = (0,0,0,0)
     }
 
+    // SubShader 1: Universal Render Pipeline (URP)
     SubShader
     {
         Tags { "RenderType"="Opaque" "RenderPipeline"="UniversalPipeline" "Queue"="Geometry" }
 
-        // Pass 1: Cel-Shaded Forward + Additional Point Lights (URP)
         Pass
         {
             Name "ForwardLit"
@@ -81,7 +81,6 @@ Shader "Arkon/ToonOutline"
                 float toon = smoothstep(0.05, 0.18, ndotl);
                 half3 lit = lerp(tex.rgb * _ShadowTint.rgb, tex.rgb * mainLight.color, toon);
 
-                // Point lights (Postes, Braseiros, Cristal Verde, Despertar)
                 #ifdef _ADDITIONAL_LIGHTS
                 uint lightCount = GetAdditionalLightsCount();
                 for (uint li = 0u; li < lightCount; ++li)
@@ -100,7 +99,6 @@ Shader "Arkon/ToonOutline"
             ENDHLSL
         }
 
-        // Pass 2: Comic Black Ink Outline
         Pass
         {
             Name "Outline"
@@ -147,5 +145,69 @@ Shader "Arkon/ToonOutline"
             ENDHLSL
         }
     }
+
+    // SubShader 2: Fallback para Built-In caso URP ainda não tenha sido ativado
+    SubShader
+    {
+        Tags { "RenderType"="Opaque" "Queue"="Geometry" }
+
+        Pass
+        {
+            Tags { "LightMode"="ForwardBase" }
+            Cull Back
+
+            CGPROGRAM
+            #pragma vertex vert
+            #pragma fragment frag
+            #include "UnityCG.cginc"
+            #include "Lighting.cginc"
+
+            struct appdata { float4 vertex : POSITION; float3 normal : NORMAL; float2 uv : TEXCOORD0; };
+            struct v2f { float4 pos : SV_POSITION; float2 uv : TEXCOORD0; float3 worldNormal : TEXCOORD1; };
+
+            sampler2D _MainTex;
+            float4 _MainTex_ST;
+            fixed4 _Color;
+            fixed4 _ShadowTint;
+            fixed4 _Emission;
+
+            v2f vert(appdata v)
+            {
+                v2f o;
+                o.pos = UnityObjectToClipPos(v.vertex);
+                o.uv = TRANSFORM_TEX(v.uv, _MainTex);
+                o.worldNormal = UnityObjectToWorldNormal(v.normal);
+                return o;
+            }
+
+            fixed4 frag(v2f i) : SV_Target
+            {
+                fixed4 tex = tex2D(_MainTex, i.uv) * _Color;
+                float3 normal = normalize(i.worldNormal);
+                float ndotl = dot(normal, normalize(_WorldSpaceLightPos0.xyz));
+                float toon = smoothstep(0.05, 0.18, ndotl);
+                fixed3 lit = lerp(tex.rgb * _ShadowTint.rgb, tex.rgb * _LightColor0.rgb, toon);
+                return fixed4(lit + ShadeSH9(half4(normal, 1)) * tex.rgb * 0.6 + _Emission.rgb, 1.0);
+            }
+            ENDCG
+        }
+
+        Pass
+        {
+            Cull Front
+            CGPROGRAM
+            #pragma vertex vert
+            #pragma fragment frag
+            #include "UnityCG.cginc"
+            struct appdata { float4 vertex : POSITION; float3 normal : NORMAL; };
+            struct v2f { float4 pos : SV_POSITION; };
+            float _OutlineWidth;
+            fixed4 _OutlineColor;
+            v2f vert(appdata v) { v2f o; o.pos = UnityObjectToClipPos(v.vertex + float4(normalize(v.normal) * _OutlineWidth, 0)); return o; }
+            fixed4 frag(v2f i) : SV_Target { return _OutlineColor; }
+            ENDCG
+        }
+    }
+
     Fallback "Universal Render Pipeline/Lit"
 }
