@@ -222,6 +222,8 @@ function resetGame() {
     damageNumbers: [],
     camX: startScreen.x,
     camY: startScreen.y - 30,
+    zoom: 1,
+    targetZoom: 1,
   };
   overlayEl.classList.add('hidden');
   updateHud();
@@ -268,19 +270,24 @@ canvas.addEventListener('mousedown', (e) => {
 });
 
 canvas.addEventListener('contextmenu', (e) => e.preventDefault());
+canvas.addEventListener('wheel', (e) => {
+  e.preventDefault();
+  const delta = e.deltaY > 0 ? -0.1 : 0.1;
+  state.targetZoom = Math.min(1.45, Math.max(0.75, state.targetZoom + delta));
+}, { passive: false });
 restartBtn.addEventListener('click', resetGame);
 
 function updateAim() {
   const worldMouse = screenToWorld(
-    mouse.x - width * 0.5 + state.camX,
-    mouse.y - height * 0.5 + state.camY
+    (mouse.x - width * 0.5) / state.zoom + state.camX,
+    (mouse.y - height * 0.5) / state.zoom + state.camY
   );
   state.player.aimWorldX = worldMouse.x;
   state.player.aimWorldY = worldMouse.y;
 
   const ps = worldToScreen(state.player.x, state.player.y, 24);
-  const sx = ps.x - state.camX + width * 0.5;
-  const sy = ps.y - state.camY + height * 0.5;
+  const sx = (ps.x - state.camX) * state.zoom + width * 0.5;
+  const sy = (ps.y - state.camY) * state.zoom + height * 0.5;
   state.player.aimScreenAngle = Math.atan2(mouse.y - sy, mouse.x - sx);
 }
 
@@ -628,10 +635,11 @@ function update(dt) {
     if (n.timer <= 0) state.damageNumbers.splice(i, 1);
   }
 
-  // Câmera suave seguindo o jogador
+  // Câmera suave seguindo o jogador + zoom suave
   const targetScreen = worldToScreen(p.x, p.y);
   state.camX = lerp(state.camX, targetScreen.x, 1 - Math.pow(0.01, dt));
   state.camY = lerp(state.camY, targetScreen.y - 24, 1 - Math.pow(0.01, dt));
+  state.zoom = lerp(state.zoom, state.targetZoom, 1 - Math.pow(0.001, dt));
 
   updateHud();
 }
@@ -641,7 +649,9 @@ function render() {
   ctx.fillRect(0, 0, width, height);
 
   ctx.save();
-  ctx.translate(width * 0.5 - state.camX, height * 0.5 - state.camY);
+  ctx.translate(width * 0.5, height * 0.5);
+  ctx.scale(state.zoom, state.zoom);
+  ctx.translate(-state.camX, -state.camY);
 
   // 1. Piso, detalhes, poças e círculo arcano
   drawFloor(ctx, state.time, state.despertar);
