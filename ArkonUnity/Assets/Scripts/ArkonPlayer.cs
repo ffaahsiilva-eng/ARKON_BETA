@@ -55,7 +55,6 @@ namespace Arkon
                 return;
             }
 
-            UpdateAim();
             UpdateMovement();
             UpdateHitFlash();
 
@@ -71,34 +70,26 @@ namespace Arkon
                 hud.UpdateBars(energy, maxEnergy, hp, maxHp);
         }
 
-        private void UpdateAim()
-        {
-            if (_cam == null) return;
-            Ray ray = _cam.ScreenPointToRay(Input.mousePosition);
-            Plane ground = new Plane(Vector3.up, new Vector3(0f, transform.position.y, 0f));
-            if (ground.Raycast(ray, out float enter))
-            {
-                Vector3 hit = ray.GetPoint(enter);
-                Vector3 dir = hit - transform.position;
-                dir.y = 0f;
-                if (dir.sqrMagnitude > 0.001f)
-                {
-                    AimDirection = dir.normalized;
-                    if (visualRoot != null)
-                        visualRoot.rotation = Quaternion.LookRotation(AimDirection, Vector3.up);
-                }
-            }
-        }
-
         private void UpdateMovement()
         {
             _dashCooldown = Mathf.Max(0f, _dashCooldown - Time.deltaTime);
+
+            float h = Input.GetAxisRaw("Horizontal");
+            float v = Input.GetAxisRaw("Vertical");
+            Vector3 inputDir = Vector3.zero;
+            if ((Mathf.Abs(h) > 0.01f || Mathf.Abs(v) > 0.01f) && _cam != null)
+            {
+                // Alinhado à câmera isométrica (45°)
+                Vector3 camFwd = Vector3.ProjectOnPlane(_cam.transform.forward, Vector3.up).normalized;
+                Vector3 camRight = Vector3.ProjectOnPlane(_cam.transform.right, Vector3.up).normalized;
+                inputDir = (camFwd * v + camRight * h).normalized;
+            }
 
             if (Input.GetKeyDown(KeyCode.LeftShift) && _dashCooldown <= 0f)
             {
                 _dashTimer = 0.14f;
                 _dashCooldown = 0.85f;
-                _dashDir = AimDirection;
+                _dashDir = inputDir.sqrMagnitude > 0.001f ? inputDir : AimDirection;
             }
 
             Vector3 move = Vector3.zero;
@@ -106,19 +97,19 @@ namespace Arkon
             {
                 _dashTimer -= Time.deltaTime;
                 move = _dashDir * 13f;
+                AimDirection = _dashDir;
             }
-            else
+            else if (inputDir.sqrMagnitude > 0.001f)
             {
-                float h = Input.GetAxisRaw("Horizontal");
-                float v = Input.GetAxisRaw("Vertical");
-                if (Mathf.Abs(h) > 0.01f || Mathf.Abs(v) > 0.01f)
-                {
-                    // Alinhado à câmera isométrica (45°)
-                    Vector3 camFwd = Vector3.ProjectOnPlane(_cam.transform.forward, Vector3.up).normalized;
-                    Vector3 camRight = Vector3.ProjectOnPlane(_cam.transform.right, Vector3.up).normalized;
-                    Vector3 dir = (camFwd * v + camRight * h).normalized;
-                    move = dir * moveSpeed;
-                }
+                move = inputDir * moveSpeed;
+                AimDirection = inputDir;
+            }
+
+            // Personagem sempre gira suavemente para a direção do movimento no teclado (nunca anda de costas)
+            if (visualRoot != null && AimDirection.sqrMagnitude > 0.001f)
+            {
+                Quaternion targetRot = Quaternion.LookRotation(AimDirection, Vector3.up);
+                visualRoot.rotation = Quaternion.Slerp(visualRoot.rotation, targetRot, 14f * Time.deltaTime);
             }
 
             move.y = -4f;
