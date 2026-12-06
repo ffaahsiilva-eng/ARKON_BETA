@@ -92,7 +92,7 @@ namespace Arkon.Editor
                 FireGlow = EmissiveMat("FireGlowMat", new Color(1f, 0.55f, 0.18f), new Color(1f, 0.45f, 0.1f), 1.1f),
                 CrystalGlow = EmissiveMat("CrystalGlowMat", new Color(0.5f, 1f, 0.5f), new Color(0.4f, 1f, 0.4f), 2.0f),
                 Halo = CreateTransparentMat("HaloMat", TexDir + "/Gen/halo.png", Color.white, true),
-                Shadow = CreateTransparentMat("ContactShadowMat", TexDir + "/Gen/shadow.png", new Color(1f, 1f, 1f, 0.62f), false),
+                Shadow = CreateTransparentMat("ContactShadowMat", TexDir + "/Gen/shadow.png", new Color(0.015f, 0.018f, 0.028f, 0.8f), false),
                 Slash = EmissiveMat("CyanSlashMat", new Color(0.3f, 0.9f, 1f), new Color(0.2f, 0.85f, 1f), 2.8f),
                 Lance = EmissiveMat("SilverLanceMat", Color.white, new Color(0.85f, 0.95f, 1f), 3f),
                 GhoulSkin = GetOrCreate("GhoulSkinMat", LitShader, new Color(0.79f, 0.78f, 0.73f)),
@@ -153,58 +153,68 @@ namespace Arkon.Editor
             slab.name = "DungeonSlab";
             slab.transform.SetParent(envRoot, false);
             slab.transform.position = new Vector3(0f, -3.26f, 0f);
-            slab.transform.localScale = new Vector3(14.6f, 6.4f, 14.6f);
+            slab.transform.localScale = new Vector3(26.6f, 6.4f, 26.6f);
             slab.GetComponent<Renderer>().sharedMaterial = pal.DarkVoid;
 
             var floor = GameObject.CreatePrimitive(PrimitiveType.Plane);
             floor.name = "SlateFloor";
             floor.transform.SetParent(envRoot, false);
             floor.transform.position = new Vector3(0f, 0f, 0f);
-            floor.transform.localScale = new Vector3(1.4f, 1f, 1.4f); // 14 x 14 units
+            floor.transform.localScale = new Vector3(2.6f, 1f, 2.6f); // 26 x 26 units
             var floorRend = floor.GetComponent<Renderer>();
             floorRend.sharedMaterial = pal.SlateFloor;
-            SetTiling(floorRend, 4.2f, 4.2f);
+            SetTiling(floorRend, 7.8f, 7.8f);
 
             // foundation faces under the near parapet: the terrace reads as a thick stone block
             // dropping into the void instead of a thin plane
-            var cliffS = CreateBox(envRoot, "CliffFace_S", new Vector3(0f, -1.35f, -7.52f), new Vector3(14.9f, 2.6f, 0.5f), pal.BrickDark);
-            if (cliffS != null) SetTiling(cliffS.GetComponent<Renderer>(), 5f, 1f);
-            var cliffW = CreateBox(envRoot, "CliffFace_W", new Vector3(-7.52f, -1.35f, 0f), new Vector3(0.5f, 2.6f, 14.9f), pal.BrickDark);
-            if (cliffW != null) SetTiling(cliffW.GetComponent<Renderer>(), 5f, 1f);
+            var cliffS = CreateBox(envRoot, "CliffFace_S", new Vector3(0f, -1.35f, -13.52f), new Vector3(26.9f, 2.6f, 0.5f), pal.BrickDark);
+            if (cliffS != null) SetTiling(cliffS.GetComponent<Renderer>(), 9f, 1f);
+            var cliffW = CreateBox(envRoot, "CliffFace_W", new Vector3(-13.52f, -1.35f, 0f), new Vector3(0.5f, 2.6f, 26.9f), pal.BrickDark);
+            if (cliffW != null) SetTiling(cliffW.GetComponent<Renderer>(), 9f, 1f);
 
             // sandstone chamber floor, slightly raised, in the north-west section
             var sand = GameObject.CreatePrimitive(PrimitiveType.Plane);
             sand.name = "SandFloor";
             sand.transform.SetParent(envRoot, false);
-            sand.transform.position = new Vector3(-3.5f, 0.025f, 3.4f);
-            sand.transform.localScale = new Vector3(0.68f, 1f, 0.68f); // 6.8 x 6.8
+            sand.transform.position = new Vector3(-6.6f, 0.025f, 6.6f);
+            sand.transform.localScale = new Vector3(1.22f, 1f, 1.22f); // 12.2 x 12.2
             var sandRend = sand.GetComponent<Renderer>();
             sandRend.sharedMaterial = pal.SandFloor;
-            SetTiling(sandRend, 1.4f, 1.4f);
+            SetTiling(sandRend, 2.5f, 2.5f);
 
             // stone rim around the walkway
             BuildRim(envRoot, pal);
 
             // floor decals
-            CreateQuadDecal(envRoot, "SewerGrate", new Vector3(1.6f, 0.012f, -3.1f), new Vector3(1.4f, 1.4f, 1f), pal.GrateMat);
-            CreateQuadDecal(envRoot, "OccultSigil", new Vector3(-3.6f, 0.032f, 4.4f), new Vector3(2.8f, 2.8f, 1f), pal.SigilMat);
-            CreateQuadDecal(envRoot, "OccultSigil2", new Vector3(-1.4f, 0.032f, 1.6f), new Vector3(2.2f, 2.2f, 1f), pal.SigilMat);
+            CreateQuadDecal(envRoot, "SewerGrate", new Vector3(2.6f, 0.012f, -5.8f), new Vector3(1.5f, 1.5f, 1f), pal.GrateMat);
+            CreateQuadDecal(envRoot, "SewerGrate2", new Vector3(9.4f, 0.012f, -10.2f), new Vector3(1.2f, 1.2f, 1f), pal.GrateMat);
+            CreateQuadDecal(envRoot, "OccultSigil", new Vector3(-6.6f, 0.032f, 7.6f), new Vector3(3.6f, 3.6f, 1f), pal.SigilMat);
+            CreateQuadDecal(envRoot, "OccultSigil2", new Vector3(-3.0f, 0.032f, 2.8f), new Vector3(2.4f, 2.4f, 1f), pal.SigilMat);
+            CreateQuadDecal(envRoot, "OccultSigil3", new Vector3(7.2f, 0.032f, -7.4f), new Vector3(2.0f, 2.0f, 1f), pal.SigilMat);
 
-            CreateAcidPuddle(envRoot, "AcidPuddle_1", new Vector3(4.0f, 0.02f, -1.2f), new Vector3(1.9f, 1.6f, 1f), pal);
-            CreateAcidPuddle(envRoot, "AcidPuddle_2", new Vector3(5.0f, 0.02f, 0.9f), new Vector3(1.7f, 1.4f, 1f), pal);
-            CreateAcidPuddle(envRoot, "AcidPuddle_3", new Vector3(2.6f, 0.02f, -5.4f), new Vector3(1.5f, 1.2f, 1f), pal);
+            CreateQuadDecal(envRoot, "Stain_4", new Vector3(0.4f, 0.011f, -6.0f), new Vector3(3.4f, 2.4f, 1f), pal.Shadow);
+            CreateQuadDecal(envRoot, "Stain_5", new Vector3(5.6f, 0.011f, -2.6f), new Vector3(2.8f, 2.0f, 1f), pal.Shadow);
+            CreateQuadDecal(envRoot, "Stain_6", new Vector3(-3.4f, 0.011f, -4.4f), new Vector3(3.0f, 2.2f, 1f), pal.Shadow);
+            CreateQuadDecal(envRoot, "Stain_7", new Vector3(8.2f, 0.011f, -9.0f), new Vector3(2.6f, 1.9f, 1f), pal.Shadow);
+            CreateQuadDecal(envRoot, "Stain_8", new Vector3(2.4f, 0.011f, 6.8f), new Vector3(2.8f, 2.0f, 1f), pal.Shadow);
+            CreateQuadDecal(envRoot, "Stain_9", new Vector3(9.6f, 0.011f, 2.0f), new Vector3(2.2f, 1.6f, 1f), pal.Shadow);
+
+            CreateAcidPuddle(envRoot, "AcidPuddle_1", new Vector3(6.2f, 0.02f, -2.4f), new Vector3(1.9f, 1.6f, 1f), pal);
+            CreateAcidPuddle(envRoot, "AcidPuddle_2", new Vector3(8.4f, 0.02f, 0.9f), new Vector3(1.7f, 1.4f, 1f), pal);
+            CreateAcidPuddle(envRoot, "AcidPuddle_3", new Vector3(3.6f, 0.02f, -10.0f), new Vector3(1.5f, 1.2f, 1f), pal);
+            CreateAcidPuddle(envRoot, "AcidPuddle_4", new Vector3(10.6f, 0.02f, 4.8f), new Vector3(1.6f, 1.3f, 1f), pal);
         }
 
         private static void BuildRim(Transform parent, Palette pal)
         {
             // low carved border running along the outside of the walkway
             const float y = 0.14f;
-            CreateBox(parent, "Rim_South", new Vector3(0f, y, -7.0f), new Vector3(14.2f, 0.28f, 0.8f), pal.Curb);
-            CreateBox(parent, "Rim_East", new Vector3(7.0f, y, 0f), new Vector3(0.8f, 0.28f, 14.2f), pal.Curb);
+            CreateBox(parent, "Rim_South", new Vector3(0f, y, -12.35f), new Vector3(25.8f, 0.28f, 0.55f), pal.Curb);
+            CreateBox(parent, "Rim_East", new Vector3(12.35f, y, 0f), new Vector3(0.55f, 0.28f, 25.8f), pal.Curb);
 
             // dark top strip just past the rim, reads as the void edge
-            CreateBox(parent, "VoidEdge_S", new Vector3(0f, 0.05f, -7.9f), new Vector3(16f, 0.1f, 1.2f), pal.DarkVoid);
-            CreateBox(parent, "VoidEdge_E", new Vector3(7.9f, 0.05f, 0f), new Vector3(1.2f, 0.1f, 16f), pal.DarkVoid);
+            CreateBox(parent, "VoidEdge_S", new Vector3(0f, 0.05f, -13.95f), new Vector3(27f, 0.1f, 1.2f), pal.DarkVoid);
+            CreateBox(parent, "VoidEdge_E", new Vector3(13.95f, 0.05f, 0f), new Vector3(1.2f, 0.1f, 27f), pal.DarkVoid);
         }
 
         // ------------------------------------------------------------------- walls
@@ -214,33 +224,39 @@ namespace Arkon.Editor
             var root = new GameObject("Walls").transform;
 
             // far edges: tall outer walls
-            IsoWall(root, "Wall_North", new Vector3(-7.0f, 0f, 7.0f), new Vector3(7.0f, 0f, 7.0f), 1.0f, 3.2f, pal.BrickFace, pal.WallTop);
-            IsoWall(root, "Wall_East", new Vector3(7.0f, 0f, -7.0f), new Vector3(7.0f, 0f, 7.0f), 1.0f, 3.4f, pal.BrickFace, pal.WallTop);
+            IsoWall(root, "Wall_North", new Vector3(-13.0f, 0f, 13.0f), new Vector3(13.0f, 0f, 13.0f), 1.0f, 3.2f, pal.BrickFace, pal.WallTop);
+            IsoWall(root, "Wall_East", new Vector3(13.0f, 0f, -13.0f), new Vector3(13.0f, 0f, 13.0f), 1.0f, 3.4f, pal.BrickFace, pal.WallTop);
 
             // near edges: thick carved parapet over the drop
-            IsoWall(root, "Wall_South", new Vector3(-7.0f, 0f, -7.0f), new Vector3(7.0f, 0f, -7.0f), 0.9f, 1.35f, pal.BrickFaceWarm, pal.Curb, true);
-            IsoWall(root, "Wall_West", new Vector3(-7.0f, 0f, -7.0f), new Vector3(-7.0f, 0f, 7.0f), 0.9f, 1.35f, pal.BrickFaceWarm, pal.Curb, true);
+            IsoWall(root, "Wall_South", new Vector3(-13.0f, 0f, -13.0f), new Vector3(13.0f, 0f, -13.0f), 0.9f, 1.35f, pal.BrickFaceWarm, pal.Curb, true);
+            IsoWall(root, "Wall_West", new Vector3(-13.0f, 0f, -13.0f), new Vector3(-13.0f, 0f, 13.0f), 0.9f, 1.35f, pal.BrickFaceWarm, pal.Curb, true);
 
             // solid parapet corner: the drop reads as one continuous stone edge
-            CreateBox(root, "CornerBlock", new Vector3(-6.55f, 0.68f, -6.55f), new Vector3(1.9f, 1.36f, 1.9f), pal.BrickFaceWarm);
+            CreateBox(root, "CornerBlock", new Vector3(-12.55f, 0.68f, -12.55f), new Vector3(1.9f, 1.36f, 1.9f), pal.BrickFaceWarm);
 
             // divider enclosing the sandstone chamber (north-west quadrant)
-            IsoWall(root, "Divider_A", new Vector3(0.1f, 0f, 0.1f), new Vector3(0.1f, 0f, 7.0f), 0.9f, 1.85f, pal.BrickFace, pal.WallTop);
-            IsoWall(root, "Divider_B", new Vector3(-7.0f, 0f, 0.1f), new Vector3(-2.8f, 0f, 0.1f), 0.9f, 1.85f, pal.BrickFace, pal.WallTop);
+            IsoWall(root, "Divider_A", new Vector3(-0.5f, 0f, 0.2f), new Vector3(-0.5f, 0f, 13.0f), 0.9f, 1.85f, pal.BrickFace, pal.WallTop);
+            IsoWall(root, "Divider_B", new Vector3(-13.0f, 0f, 0.2f), new Vector3(-3.6f, 0f, 0.2f), 0.9f, 1.85f, pal.BrickFace, pal.WallTop);
 
             // gate posts on both sides of the chamber opening
-            CreateBox(root, "GatePost_L", new Vector3(-2.55f, 1.05f, 0.1f), new Vector3(0.45f, 2.1f, 1.05f), pal.BrickFace);
-            CreateBox(root, "GatePost_R", new Vector3(-0.35f, 1.05f, 0.1f), new Vector3(0.45f, 2.1f, 1.05f), pal.BrickFace);
-            CreateBox(root, "GatePost_L_Cap", new Vector3(-2.55f, 2.19f, 0.1f), new Vector3(0.55f, 0.18f, 1.15f), pal.WallTop);
-            CreateBox(root, "GatePost_R_Cap", new Vector3(-0.35f, 2.19f, 0.1f), new Vector3(0.55f, 0.18f, 1.15f), pal.WallTop);
+            CreateBox(root, "GatePost_L", new Vector3(-3.85f, 1.05f, 0.2f), new Vector3(0.45f, 2.1f, 1.05f), pal.BrickFace);
+            CreateBox(root, "GatePost_R", new Vector3(-0.85f, 1.05f, 0.2f), new Vector3(0.45f, 2.1f, 1.05f), pal.BrickFace);
+            CreateBox(root, "GatePost_L_Cap", new Vector3(-3.85f, 2.19f, 0.2f), new Vector3(0.55f, 0.18f, 1.15f), pal.WallTop);
+            CreateBox(root, "GatePost_R_Cap", new Vector3(-0.85f, 2.19f, 0.2f), new Vector3(0.55f, 0.18f, 1.15f), pal.WallTop);
+
+            // interior divider crossing the eastern walkway, gives the bigger map structure
+            IsoWall(root, "Divider_C", new Vector3(4.6f, 0f, -13.0f), new Vector3(4.6f, 0f, -8.2f), 0.8f, 1.05f, pal.BrickFace, pal.WallTop);
 
             // black pillars
-            CreatePillar(root, "BlackPillar_1", new Vector3(-2.0f, 0f, -2.2f), pal);
-            CreatePillar(root, "BlackPillar_2", new Vector3(3.0f, 0f, 2.0f), pal);
+            CreatePillar(root, "BlackPillar_1", new Vector3(-3.0f, 0f, -3.0f), pal);
+            CreatePillar(root, "BlackPillar_2", new Vector3(5.5f, 0f, 4.5f), pal);
+            CreatePillar(root, "BlackPillar_3", new Vector3(-9.5f, 0f, -3.5f), pal);
+            CreatePillar(root, "BlackPillar_4", new Vector3(8.5f, 0f, -8.0f), pal);
 
             // wall stains on the floor next to the walls
-            CreateQuadDecal(root, "Stain_1", new Vector3(2.4f, 0.011f, 4.6f), new Vector3(2.2f, 1.6f, 1f), pal.Shadow);
-            CreateQuadDecal(root, "Stain_2", new Vector3(-1.2f, 0.011f, -4.4f), new Vector3(2.6f, 1.8f, 1f), pal.Shadow);
+            CreateQuadDecal(root, "Stain_1", new Vector3(2.4f, 0.011f, 6.6f), new Vector3(2.6f, 1.8f, 1f), pal.Shadow);
+            CreateQuadDecal(root, "Stain_2", new Vector3(-2.2f, 0.011f, -6.4f), new Vector3(3.0f, 2.0f, 1f), pal.Shadow);
+            CreateQuadDecal(root, "Stain_3", new Vector3(8.6f, 0.011f, 3.2f), new Vector3(2.4f, 1.7f, 1f), pal.Shadow);
         }
 
         private static void IsoWall(Transform parent, string name, Vector3 a, Vector3 b, float thickness, float height, Material face, Material top, bool engravedTop = false)
@@ -273,38 +289,78 @@ namespace Arkon.Editor
         {
             var root = new GameObject("Props").transform;
 
-            // lamp posts along the divider, warm pools on the walkway
+            // lamp posts along the walkway, warm pools on the stone
             CreateLampPost(root, "Streetlamp_1", new Vector3(1.15f, 0f, 0.9f), pal);
             CreateLampPost(root, "Streetlamp_2", new Vector3(4.7f, 0f, 1.3f), pal);
+            CreateLampPost(root, "Streetlamp_3", new Vector3(8.6f, 0f, -4.4f), pal);
+            CreateLampPost(root, "Streetlamp_4", new Vector3(11.2f, 0f, 7.2f), pal);
+            CreateLampPost(root, "Streetlamp_5", new Vector3(3.6f, 0f, -7.4f), pal);
 
             // braziers inside the sandstone chamber
             CreateBrazier(root, "Brazier_1", new Vector3(-4.6f, 0f, 2.2f), pal);
             CreateBrazier(root, "Brazier_2", new Vector3(-2.4f, 0f, 4.8f), pal);
-            CreateBrazier(root, "Brazier_3", new Vector3(-5.6f, 0f, 5.4f), pal);
+            CreateBrazier(root, "Brazier_3", new Vector3(-8.6f, 0f, 6.4f), pal);
+            CreateBrazier(root, "Brazier_4", new Vector3(-5.6f, 0f, 10.4f), pal);
+            CreateBrazier(root, "Brazier_5", new Vector3(-4.2f, 0f, -9.4f), pal);
 
             // green crystal on the south edge
-            CreateGreenCrystal(root, new Vector3(-0.8f, 0f, -5.6f), pal);
+            CreateGreenCrystal(root, new Vector3(-0.8f, 0f, -11.2f), pal);
 
-            // barrels on the far walkway
-            CreateBarrel(root, "Barrel_1", new Vector3(5.9f, 0f, 6.0f), pal);
-            CreateBarrel(root, "Barrel_2", new Vector3(6.4f, 0f, 5.2f), pal);
-            CreateBarrel(root, "Barrel_3", new Vector3(5.4f, 0f, 5.1f), pal);
+            // barrels behind the far walkway
+            CreateBarrel(root, "Barrel_1", new Vector3(10.6f, 0f, 10.6f), pal);
+            CreateBarrel(root, "Barrel_2", new Vector3(11.2f, 0f, 9.9f), pal);
+            CreateBarrel(root, "Barrel_3", new Vector3(9.9f, 0f, 9.8f), pal);
+            CreateBarrel(root, "Barrel_4", new Vector3(11.4f, 0f, -4.6f), pal);
+            CreateBarrel(root, "Barrel_5", new Vector3(12.0f, 0f, -5.3f), pal);
+            CreateBarrel(root, "Barrel_6", new Vector3(5.6f, 0f, 10.9f), pal);
 
             // wooden well cranes
-            CreateWellCrane(root, "WellCrane_1", new Vector3(6.1f, 0f, -2.6f), 0f, pal);
-            CreateWellCrane(root, "WellCrane_2", new Vector3(-5.4f, 0f, -4.4f), 90f, pal);
+            CreateWellCrane(root, "WellCrane_1", new Vector3(10.8f, 0f, -2.6f), 0f, pal);
+            CreateWellCrane(root, "WellCrane_2", new Vector3(-10.8f, 0f, -8.6f), 90f, pal);
+            CreateWellCrane(root, "WellCrane_3", new Vector3(8.6f, 0f, 9.4f), 0f, pal);
+            CreateWellCrane(root, "WellCrane_4", new Vector3(-6.6f, 0f, -9.2f), 0f, pal);
 
-            // iron gate across the chamber opening and a fence on the south walkway
-            CreateIronFence(root, "Gate", new Vector3(-1.45f, 0f, 0.1f), 0f, pal);
-            CreateIronFence(root, "Fence_2", new Vector3(3.4f, 0f, -6.3f), 0f, pal);
+            // iron gate across the chamber opening and fences along the walkway
+            CreateIronFence(root, "Gate_L", new Vector3(-2.95f, 0f, 0.2f), 0f, pal);
+            CreateIronFence(root, "Gate_R", new Vector3(-1.2f, 0f, 0.2f), 0f, pal);
+            CreateIronFence(root, "Fence_2", new Vector3(7.0f, 0f, -12.2f), 0f, pal);
+            CreateIronFence(root, "Fence_3", new Vector3(12.2f, 0f, 5.0f), 90f, pal);
 
-            // scattered rubble and crates, the reference floor is never bare
-            CreateRubble(root, "Rubble_1", new Vector3(-6.2f, 0f, -3.4f), pal);
-            CreateRubble(root, "Rubble_2", new Vector3(5.2f, 0f, 1.6f), pal);
-            CreateRubble(root, "Rubble_3", new Vector3(1.9f, 0f, 5.4f), pal);
-            CreateRubble(root, "Rubble_4", new Vector3(-2.6f, 0f, -5.6f), pal);
-            CreateCrate(root, "Crate_1", new Vector3(4.5f, 0f, 6.3f), pal);
-            CreateCrate(root, "Crate_2", new Vector3(5.1f, 0f, 6.9f), pal);
+            // scattered rubble and crates, the floor is never bare
+            CreateRubble(root, "Rubble_1", new Vector3(-10.2f, 0f, -6.2f), pal);
+            CreateRubble(root, "Rubble_2", new Vector3(7.4f, 0f, 2.2f), pal);
+            CreateRubble(root, "Rubble_3", new Vector3(2.2f, 0f, 8.4f), pal);
+            CreateRubble(root, "Rubble_4", new Vector3(-2.0f, 0f, -8.8f), pal);
+            CreateRubble(root, "Rubble_5", new Vector3(-10.6f, 0f, 2.4f), pal);
+            CreateRubble(root, "Rubble_6", new Vector3(11.0f, 0f, 1.4f), pal);
+            CreateRubble(root, "Rubble_7", new Vector3(5.2f, 0f, -7.0f), pal);
+            CreateRubble(root, "Rubble_8", new Vector3(-7.2f, 0f, 11.4f), pal);
+            CreateRubble(root, "Rubble_9", new Vector3(-6.4f, 0f, -11.6f), pal);
+            CreateRubble(root, "Rubble_10", new Vector3(8.4f, 0f, -11.0f), pal);
+            CreateRubble(root, "Rubble_11", new Vector3(0.6f, 0f, -10.6f), pal);
+            CreateRubble(root, "Rubble_12", new Vector3(0.4f, 0f, -3.6f), pal);
+            CreateRubble(root, "Rubble_13", new Vector3(10.2f, 0f, -6.6f), pal);
+            CreateRubble(root, "Rubble_14", new Vector3(-11.4f, 0f, 4.6f), pal);
+
+            CreateCrate(root, "Crate_1", new Vector3(6.0f, 0f, 10.5f), pal);
+            CreateCrate(root, "Crate_2", new Vector3(6.8f, 0f, 11.0f), pal);
+            CreateCrate(root, "Crate_3", new Vector3(11.0f, 0f, 6.2f), pal);
+            CreateCrate(root, "Crate_4", new Vector3(2.2f, 0f, -6.2f), pal);
+            CreateCrate(root, "Crate_5", new Vector3(-8.8f, 0f, -9.8f), pal);
+
+            CreateBarrel(root, "Barrel_7", new Vector3(-11.2f, 0f, -11.2f), pal);
+            CreateBarrel(root, "Barrel_8", new Vector3(-10.6f, 0f, -11.8f), pal);
+
+            // forgotten corner: small graveyard along the south-west stretch
+            CreateGrave(root, "Grave_1", new Vector3(-7.6f, 0f, -8.2f), -8f, pal);
+            CreateGrave(root, "Grave_2", new Vector3(-8.9f, 0f, -6.9f), 6f, pal);
+            CreateGrave(root, "Grave_3", new Vector3(-6.4f, 0f, -6.4f), -3f, pal);
+            CreateGrave(root, "Grave_4", new Vector3(-9.8f, 0f, -8.6f), 11f, pal);
+            CreateGrave(root, "Grave_5", new Vector3(-5.2f, 0f, -7.6f), 4f, pal);
+
+            // training dummies in the eastern yard
+            CreateDummy(root, "Dummy_1", new Vector3(7.4f, 0f, -8.4f), pal);
+            CreateDummy(root, "Dummy_2", new Vector3(9.2f, 0f, -9.6f), pal);
         }
 
         private static void CreateLampPost(Transform parent, string name, Vector3 pos, Palette pal)
@@ -428,6 +484,37 @@ namespace Arkon.Editor
             }
             CreatePart(root, "RailTop", PrimitiveType.Cube, new Vector3(0f, 0.9f, 0f), new Vector3(1.7f, 0.05f, 0.05f), pal.DarkIron, null);
             CreatePart(root, "RailBottom", PrimitiveType.Cube, new Vector3(0f, 0.2f, 0f), new Vector3(1.7f, 0.05f, 0.05f), pal.DarkIron, null);
+        }
+
+        private static void CreateGrave(Transform parent, string name, Vector3 pos, float yaw, Palette pal)
+        {
+            var root = new GameObject(name).transform;
+            root.SetParent(parent, false);
+            root.position = pos;
+            root.rotation = Quaternion.Euler(0f, yaw, 0f);
+
+            CreatePart(root, "Base", PrimitiveType.Cube, new Vector3(0f, 0.07f, 0f), new Vector3(0.8f, 0.14f, 0.54f), pal.Curb, null);
+            CreatePart(root, "Stone", PrimitiveType.Cube, new Vector3(0f, 0.53f, 0f), new Vector3(0.54f, 0.82f, 0.2f), pal.WallTop, Quaternion.Euler(-4f, 0f, 2f));
+            CreatePart(root, "Top", PrimitiveType.Sphere, new Vector3(0f, 0.95f, 0f), new Vector3(0.54f, 0.24f, 0.2f), pal.WallTop, null);
+            CreatePart(root, "CrossBar", PrimitiveType.Cube, new Vector3(0f, 0.6f, -0.13f), new Vector3(0.36f, 0.065f, 0.03f), pal.DarkIron, null);
+            CreatePart(root, "CrossPost", PrimitiveType.Cube, new Vector3(0f, 0.58f, -0.13f), new Vector3(0.065f, 0.3f, 0.03f), pal.DarkIron, null);
+            CreateGroundShadow(root, 0.6f, pal);
+        }
+
+        private static void CreateDummy(Transform parent, string name, Vector3 pos, Palette pal)
+        {
+            var root = new GameObject(name).transform;
+            root.SetParent(parent, false);
+            root.position = pos;
+            root.rotation = Quaternion.Euler(0f, 24f, 0f);
+
+            CreatePart(root, "Pole", PrimitiveType.Cylinder, new Vector3(0f, 0.62f, 0f), new Vector3(0.09f, 0.62f, 0.09f), pal.WoodDark, null);
+            CreatePart(root, "Cross", PrimitiveType.Cube, new Vector3(0f, 1.02f, 0f), new Vector3(0.92f, 0.08f, 0.08f), pal.WoodDark, null);
+            CreatePart(root, "Sack", PrimitiveType.Capsule, new Vector3(0f, 0.86f, 0f), new Vector3(0.22f, 0.3f, 0.22f), pal.Bone, null);
+            CreatePart(root, "Head", PrimitiveType.Sphere, new Vector3(0f, 1.24f, 0f), new Vector3(0.18f, 0.18f, 0.18f), pal.Bone, null);
+            CreatePart(root, "ArmL", PrimitiveType.Capsule, new Vector3(-0.46f, 0.98f, 0f), new Vector3(0.07f, 0.2f, 0.07f), pal.GhoulCloth, Quaternion.Euler(0f, 0f, 78f));
+            CreatePart(root, "ArmR", PrimitiveType.Capsule, new Vector3(0.46f, 0.98f, 0f), new Vector3(0.07f, 0.2f, 0.07f), pal.GhoulCloth, Quaternion.Euler(0f, 0f, -78f));
+            CreateGroundShadow(root, 0.7f, pal);
         }
 
         private static void CreateRubble(Transform parent, string name, Vector3 pos, Palette pal)
@@ -640,10 +727,13 @@ namespace Arkon.Editor
 
         private static void BuildEnemies(Palette pal)
         {
-            BuildEnemy(EnemyKind.Ghoul, new Vector3(3.4f, 0f, 2.0f), pal);
+            BuildEnemy(EnemyKind.Ghoul, new Vector3(5.0f, 0f, 2.8f), pal);
             BuildEnemy(EnemyKind.Ghoul, new Vector3(-3.2f, 0f, 2.6f), pal);
+            BuildEnemy(EnemyKind.Ghoul, new Vector3(9.6f, 0f, -5.4f), pal);
+            BuildEnemy(EnemyKind.Ghoul, new Vector3(-8.4f, 0f, 8.4f), pal);
             BuildEnemy(EnemyKind.Chimera, new Vector3(-4.6f, 0f, 3.6f), pal);
-            BuildEnemy(EnemyKind.Imp, new Vector3(5.6f, 0f, 0.8f), pal);
+            BuildEnemy(EnemyKind.Imp, new Vector3(6.6f, 0f, 1.6f), pal);
+            BuildEnemy(EnemyKind.Imp, new Vector3(11.4f, 0f, 2.4f), pal);
         }
 
         private static GameObject BuildEnemy(EnemyKind kind, Vector3 pos, Palette pal)
@@ -748,9 +838,9 @@ namespace Arkon.Editor
             camGo.tag = "MainCamera";
             var cam = camGo.AddComponent<Camera>();
             cam.orthographic = true;
-            cam.orthographicSize = 5.2f;
+            cam.orthographicSize = 6.0f;
             cam.nearClipPlane = 0.1f;
-            cam.farClipPlane = 90f;
+            cam.farClipPlane = 120f;
             cam.backgroundColor = new Color(0.018f, 0.022f, 0.032f);
             cam.clearFlags = CameraClearFlags.SolidColor;
             cam.allowHDR = true;
@@ -763,10 +853,10 @@ namespace Arkon.Editor
             iso.smoothSpeed = 6f;
             iso.focusOffset = new Vector3(-0.85f, 0f, 0.85f);
             iso.minOrthoSize = 4.2f;
-            iso.maxOrthoSize = 6.4f;
-            iso.clampToBounds = true;
-            iso.minBounds = new Vector2(-0.5f, -0.5f);
-            iso.maxBounds = new Vector2(0.5f, 0.5f);
+            iso.maxOrthoSize = 10.5f;
+            iso.clampToBounds = false;
+            iso.minBounds = new Vector2(-8f, -8f);
+            iso.maxBounds = new Vector2(8f, 8f);
             camGo.transform.position = target.position + iso.focusOffset + iso.offset;
 
             var data = camGo.GetComponent<UniversalAdditionalCameraData>();
