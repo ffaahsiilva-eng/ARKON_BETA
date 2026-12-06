@@ -17,7 +17,9 @@ namespace Arkon.Editor
         private const string TexDir = "Assets/Textures";
         private const string MatDir = "Assets/Materials";
         private const string ScenePath = "Assets/Scenes/ArkonMain.unity";
-        private const string PlayerModelPath = "Assets/Models/CharInicial.glb";
+        private const string PlayerModelPath = "Assets/Models/CharPrincipal.glb";
+        private const string MonsterModelPath = "Assets/Models/MonstroKeron.glb";
+        private const string MonsterMaterialPath = "Assets/Materials/MonstroKeronToon.mat";
 
         private static Shader LitShader => Shader.Find("Universal Render Pipeline/Lit");
         private static Shader UnlitShader => Shader.Find("Universal Render Pipeline/Unlit");
@@ -605,30 +607,9 @@ namespace Arkon.Editor
             var visual = new GameObject("Visual").transform;
             visual.SetParent(root.transform, false);
 
-            bool hasModel = TryInstantiateCharInicial(visual);
-            if (!hasModel) BuildHunterFallback(visual, pal);
-            else
-            {
-                var model = visual.Find("CharInicialModel");
-                if (model != null)
-                {
-                    Arkon.EditorTools.ArkonPlayerRig.EnsureHumanoid(Arkon.EditorTools.ArkonPlayerRig.IdleFbxPath);
-                    Arkon.EditorTools.ArkonPlayerRig.EnsureHumanoid(Arkon.EditorTools.ArkonPlayerRig.WalkFbxPath);
-
-                    var idleClip = Arkon.EditorTools.ArkonPlayerRig.LoadClip(Arkon.EditorTools.ArkonPlayerRig.IdleFbxPath);
-                    var walkClip = Arkon.EditorTools.ArkonPlayerRig.LoadClip(Arkon.EditorTools.ArkonPlayerRig.WalkFbxPath);
-                    if (idleClip != null)
-                    {
-                        var prefab = AssetDatabase.LoadAssetAtPath<GameObject>(PlayerModelPath);
-                        var animator = Arkon.EditorTools.ArkonPlayerRig.Attach(model.gameObject, prefab, model.localRotation, idleClip, walkClip);
-
-                        var driver = root.AddComponent<PlayerAnimationDriver>();
-                        driver.visualRoot = visual;
-                        driver.speedParameter = Arkon.EditorTools.ArkonPlayerRig.SpeedParam;
-                        driver.enabled = animator != null;
-                    }
-                }
-            }
+            var driver = root.AddComponent<PlayerAnimationDriver>();
+            driver.visualRoot = visual;
+            driver.speedParameter = "Speed";
 
             CreateGroundShadow(visual, 0.9f, pal);
 
@@ -642,6 +623,8 @@ namespace Arkon.Editor
             combat.lanceMaterial = pal.Lance;
             combat.slashMaterial = pal.Slash;
             combat.hud = hud;
+
+            CharPrincipalSetup.Setup();
 
             AttachArmorInventory(root);
 
@@ -693,79 +676,6 @@ namespace Arkon.Editor
             CreatePart(visual, "HalberdGuard", PrimitiveType.Cube, new Vector3(0.34f, 1.05f, 1.18f), new Vector3(0.22f, 0.05f, 0.07f), blade, null);
         }
 
-        private static bool TryInstantiateCharInicial(Transform visual)
-        {
-            var glbPrefab = AssetDatabase.LoadAssetAtPath<GameObject>(PlayerModelPath);
-            if (glbPrefab == null || glbPrefab.GetComponentsInChildren<Renderer>(true).Length == 0)
-            {
-                AssetDatabase.ImportAsset(PlayerModelPath, ImportAssetOptions.ForceUpdate);
-                glbPrefab = AssetDatabase.LoadAssetAtPath<GameObject>(PlayerModelPath);
-            }
-            if (glbPrefab == null) return false;
-
-            var model = (GameObject)PrefabUtility.InstantiatePrefab(glbPrefab, visual);
-            model.name = "CharInicialModel";
-            model.transform.localPosition = Vector3.zero;
-            // O modelo olha para -X; o jogador usa +Z como frente.
-            model.transform.localRotation = Quaternion.Euler(0f, 90f, 0f);
-            model.transform.localScale = Vector3.one;
-
-            var renderers = model.GetComponentsInChildren<Renderer>();
-            if (renderers.Length > 0)
-            {
-                Bounds b = renderers[0].bounds;
-                for (int i = 1; i < renderers.Length; i++) b.Encapsulate(renderers[i].bounds);
-                if (b.size.y > 0.001f)
-                {
-                    float scaleFactor = 1.85f / b.size.y;
-                    model.transform.localScale = Vector3.one * scaleFactor;
-                    Bounds b2 = renderers[0].bounds;
-                    for (int i = 1; i < renderers.Length; i++) b2.Encapsulate(renderers[i].bounds);
-                    model.transform.position += new Vector3(0f, visual.position.y - b2.min.y, 0f);
-                }
-
-                ApplyUrpMaterialToModel(renderers);
-            }
-            return true;
-        }
-
-        // glTFast imports can leave a shader that URP cannot render (magenta); rebuild it on URP/Lit
-        private static void ApplyUrpMaterialToModel(Renderer[] renderers)
-        {
-            Texture2D albedo = null;
-            foreach (var r in renderers)
-            {
-                foreach (var m in r.sharedMaterials)
-                {
-                    if (m == null) continue;
-                    var t = m.mainTexture as Texture2D;
-                    if (t != null) { albedo = t; break; }
-                    if (m.HasProperty("_BaseMap")) { var bt = m.GetTexture("_BaseMap") as Texture2D; if (bt != null) { albedo = bt; break; } }
-                }
-                if (albedo != null) break;
-            }
-
-            var path = MatDir + "/CharInicialMat.mat";
-            var mat = AssetDatabase.LoadAssetAtPath<Material>(path);
-            if (mat == null)
-            {
-                mat = new Material(LitShader);
-                AssetDatabase.CreateAsset(mat, path);
-            }
-            mat.shader = LitShader;
-            if (albedo != null)
-            {
-                if (mat.HasProperty("_BaseMap")) mat.SetTexture("_BaseMap", albedo);
-                mat.mainTexture = albedo;
-            }
-            if (mat.HasProperty("_Smoothness")) mat.SetFloat("_Smoothness", 0.06f);
-            if (mat.HasProperty("_Metallic")) mat.SetFloat("_Metallic", 0f);
-            EditorUtility.SetDirty(mat);
-
-            foreach (var r in renderers)
-                r.sharedMaterial = mat;
-        }
-
         // ----------------------------------------------------------------- enemies
 
         private static void BuildEnemies(Palette pal)
@@ -796,48 +706,32 @@ namespace Arkon.Editor
             ai.kind = kind;
             ai.visualRoot = visual;
 
+            float visualHeight;
+
             if (kind == EnemyKind.Ghoul)
             {
                 ai.maxHp = 60f; ai.hp = 60f; ai.moveSpeed = 2.65f; ai.damage = 12f; ai.aggroRange = 3.4f;
-                CreatePart(visual, "LegL", PrimitiveType.Capsule, new Vector3(-0.14f, 0.32f, 0f), new Vector3(0.13f, 0.32f, 0.13f), pal.GhoulSkin, null);
-                CreatePart(visual, "LegR", PrimitiveType.Capsule, new Vector3(0.14f, 0.32f, 0f), new Vector3(0.13f, 0.32f, 0.13f), pal.GhoulSkin, null);
-                CreatePart(visual, "Loincloth", PrimitiveType.Cylinder, new Vector3(0f, 0.6f, 0f), new Vector3(0.36f, 0.14f, 0.36f), pal.GhoulCloth, null);
-                CreatePart(visual, "Torso", PrimitiveType.Capsule, new Vector3(0f, 0.98f, 0.06f), new Vector3(0.4f, 0.34f, 0.3f), pal.GhoulSkin, Quaternion.Euler(26f, 0f, 0f));
-                CreatePart(visual, "Head", PrimitiveType.Sphere, new Vector3(0f, 1.3f, 0.26f), new Vector3(0.26f, 0.28f, 0.26f), pal.GhoulSkin, null);
-                CreatePart(visual, "ArmL", PrimitiveType.Capsule, new Vector3(-0.26f, 0.92f, 0.26f), new Vector3(0.11f, 0.34f, 0.11f), pal.GhoulSkin, Quaternion.Euler(62f, 0f, 6f));
-                CreatePart(visual, "ArmR", PrimitiveType.Capsule, new Vector3(0.26f, 0.92f, 0.26f), new Vector3(0.11f, 0.34f, 0.11f), pal.GhoulSkin, Quaternion.Euler(62f, 0f, -6f));
+                visualHeight = 1.7f;
             }
             else if (kind == EnemyKind.Chimera)
             {
                 ai.maxHp = 220f; ai.hp = 220f; ai.moveSpeed = 2.2f; ai.damage = 12f; ai.aggroRange = 3.6f;
-                CreatePart(visual, "Body", PrimitiveType.Capsule, new Vector3(0f, 0.6f, 0f), new Vector3(0.62f, 0.5f, 0.56f), pal.ChimeraBody, Quaternion.Euler(84f, 0f, 0f));
-                CreatePart(visual, "Chest", PrimitiveType.Sphere, new Vector3(0f, 0.72f, 0.42f), new Vector3(0.5f, 0.46f, 0.5f), pal.ChimeraBody, null);
-                CreatePart(visual, "Jaw", PrimitiveType.Cube, new Vector3(0f, 0.62f, 0.72f), new Vector3(0.34f, 0.16f, 0.26f), pal.ChimeraBody, Quaternion.Euler(14f, 0f, 0f));
-                CreatePart(visual, "LegL", PrimitiveType.Capsule, new Vector3(-0.42f, 0.28f, 0.1f), new Vector3(0.14f, 0.3f, 0.14f), pal.ChimeraBody, Quaternion.Euler(0f, 0f, 14f));
-                CreatePart(visual, "LegR", PrimitiveType.Capsule, new Vector3(0.42f, 0.28f, 0.1f), new Vector3(0.14f, 0.3f, 0.14f), pal.ChimeraBody, Quaternion.Euler(0f, 0f, -14f));
-
-                // curved red neck/tail rising behind the body, the video's signature silhouette
-                CreatePart(visual, "Tail1", PrimitiveType.Capsule, new Vector3(0f, 0.95f, -0.42f), new Vector3(0.16f, 0.34f, 0.16f), pal.ChimeraTail, Quaternion.Euler(-28f, 0f, 0f));
-                CreatePart(visual, "Tail2", PrimitiveType.Capsule, new Vector3(0f, 1.42f, -0.62f), new Vector3(0.15f, 0.34f, 0.15f), pal.ChimeraTail, Quaternion.Euler(18f, 0f, 0f));
-                CreatePart(visual, "Tail3", PrimitiveType.Capsule, new Vector3(0f, 1.78f, -0.36f), new Vector3(0.14f, 0.3f, 0.14f), pal.ChimeraTail, Quaternion.Euler(62f, 0f, 0f));
-                CreatePart(visual, "TailTip", PrimitiveType.Sphere, new Vector3(0f, 1.86f, 0.0f), new Vector3(0.19f, 0.17f, 0.24f), pal.ChimeraTail, null);
+                visualHeight = 2.1f;
             }
             else
             {
                 ai.maxHp = 85f; ai.hp = 85f; ai.moveSpeed = 2.4f; ai.damage = 10f; ai.aggroRange = 3.8f;
-                CreatePart(visual, "Body", PrimitiveType.Capsule, new Vector3(0f, 0.68f, 0f), new Vector3(0.42f, 0.46f, 0.42f), pal.ImpBody, null);
-                CreatePart(visual, "Head", PrimitiveType.Sphere, new Vector3(0f, 1.2f, 0.06f), new Vector3(0.3f, 0.3f, 0.3f), pal.ImpBody, null);
-                CreatePart(visual, "HornL", PrimitiveType.Cube, new Vector3(-0.15f, 1.4f, 0f), new Vector3(0.09f, 0.26f, 0.09f), pal.ImpHorn, Quaternion.Euler(0f, 0f, 22f));
-                CreatePart(visual, "HornR", PrimitiveType.Cube, new Vector3(0.15f, 1.4f, 0f), new Vector3(0.09f, 0.26f, 0.09f), pal.ImpHorn, Quaternion.Euler(0f, 0f, -22f));
-                CreatePart(visual, "ClawL", PrimitiveType.Capsule, new Vector3(-0.34f, 0.66f, 0.1f), new Vector3(0.1f, 0.24f, 0.1f), pal.ImpBody, Quaternion.Euler(0f, 0f, 18f));
-                CreatePart(visual, "ClawR", PrimitiveType.Capsule, new Vector3(0.34f, 0.66f, 0.1f), new Vector3(0.1f, 0.24f, 0.1f), pal.ImpBody, Quaternion.Euler(0f, 0f, -18f));
+                visualHeight = 1.3f;
             }
 
-            CreateGroundShadow(visual, kind == EnemyKind.Chimera ? 1.5f : 0.85f, pal);
+            // Todos os monstros usam o Keron: visual cartoon com contorno e sombra.
+            AttachMonsterVisual(visual, visualHeight);
+
+            CreateGroundShadow(visual, visualHeight * 0.62f, pal);
 
             var hpRoot = new GameObject("HPBarRoot").transform;
             hpRoot.SetParent(root.transform, false);
-            hpRoot.localPosition = new Vector3(0f, kind == EnemyKind.Chimera ? 2.35f : 1.85f, 0f);
+            hpRoot.localPosition = new Vector3(0f, visualHeight + 0.32f, 0f);
             hpRoot.localRotation = Quaternion.Euler(26.565f, 0f, 0f);
 
             var bg = GameObject.CreatePrimitive(PrimitiveType.Quad);
@@ -859,7 +753,7 @@ namespace Arkon.Editor
 
             var alertGo = new GameObject("AlertIcon");
             alertGo.transform.SetParent(root.transform, false);
-            alertGo.transform.localPosition = new Vector3(0f, 2.25f, 0f);
+            alertGo.transform.localPosition = new Vector3(0f, visualHeight + 0.5f, 0f);
             var tm = alertGo.AddComponent<TextMesh>();
             tm.text = "!";
             tm.fontSize = 48;
@@ -871,6 +765,91 @@ namespace Arkon.Editor
             alertGo.SetActive(false);
 
             return root;
+        }
+
+        // ----------------------------------------------------------------- monsters
+
+        // Troca o visual procedural pelo GLB do Keron, com material toon (contorno
+        // escuro e sombreamento em degraus) e os pés assentados em y = 0.
+        private static void AttachMonsterVisual(Transform visual, float targetHeight)
+        {
+            var prefab = AssetDatabase.LoadAssetAtPath<GameObject>(MonsterModelPath);
+            if (prefab == null || prefab.GetComponentsInChildren<Renderer>(true).Length == 0)
+            {
+                AssetDatabase.ImportAsset(MonsterModelPath, ImportAssetOptions.ForceUpdate);
+                prefab = AssetDatabase.LoadAssetAtPath<GameObject>(MonsterModelPath);
+            }
+            if (prefab == null) return;
+
+            var model = (GameObject)PrefabUtility.InstantiatePrefab(prefab, visual);
+            model.name = "MonstroKeronModel";
+            // O GLB olha para -X local; o Visual aponta +Z para o alvo.
+            var yaw = Quaternion.Euler(0f, 90f, 0f);
+            model.transform.localRotation = yaw;
+            model.transform.localPosition = Vector3.zero;
+            model.transform.localScale = Vector3.one;
+
+            var renderers = model.GetComponentsInChildren<Renderer>(true);
+            var material = AssetDatabase.LoadAssetAtPath<Material>(MonsterMaterialPath);
+            if (material == null) material = BuildMonsterMaterial(renderers);
+            foreach (var r in renderers)
+            {
+                if (material != null) r.sharedMaterial = material;
+                r.shadowCastingMode = ShadowCastingMode.On;
+                r.receiveShadows = true;
+            }
+
+            Bounds localBounds = new Bounds(Vector3.zero, Vector3.one);
+            bool hasBounds = false;
+            foreach (var r in renderers)
+            {
+                Mesh mesh = null;
+                var smr = r as SkinnedMeshRenderer;
+                if (smr != null)
+                {
+                    mesh = smr.sharedMesh;
+                }
+                else
+                {
+                    var filter = r.GetComponent<MeshFilter>();
+                    if (filter != null) mesh = filter.sharedMesh;
+                }
+                if (mesh == null) continue;
+                if (!hasBounds) { localBounds = mesh.bounds; hasBounds = true; }
+                else localBounds.Encapsulate(mesh.bounds);
+            }
+            if (!hasBounds || localBounds.size.y < 0.001f) return;
+
+            float s = targetHeight / localBounds.size.y;
+            model.transform.localScale = Vector3.one * s;
+            Vector3 rotatedCenter = yaw * (localBounds.center * s);
+            model.transform.localPosition = new Vector3(-rotatedCenter.x, -localBounds.min.y * s, -rotatedCenter.z);
+        }
+
+        private static Material BuildMonsterMaterial(Renderer[] renderers)
+        {
+            var shader = Shader.Find("Arkon/ToonOutline");
+            if (shader == null) return null;
+
+            Texture texture = null;
+            foreach (var r in renderers)
+            {
+                if (r.sharedMaterial != null && r.sharedMaterial.mainTexture != null)
+                    texture = r.sharedMaterial.mainTexture;
+            }
+
+            var mat = new Material(shader) { name = "MonstroKeronToon" };
+            mat.SetTexture("_BaseMap", texture);
+            mat.SetTexture("_MainTex", texture);
+            mat.SetColor("_BaseColor", new Color(1.35f, 1.35f, 1.35f, 1f));
+            mat.SetColor("_Color", Color.white);
+            mat.SetColor("_OutlineColor", new Color(0.03f, 0.025f, 0.04f, 1f));
+            mat.SetFloat("_OutlineWidth", 0.024f);
+            mat.SetColor("_ShadowTint", new Color(0.55f, 0.60f, 0.78f, 1f));
+            EnsureDir(MatDir);
+            AssetDatabase.CreateAsset(mat, MonsterMaterialPath);
+            AssetDatabase.SaveAssets();
+            return mat;
         }
 
         // ------------------------------------------------------------------ camera
