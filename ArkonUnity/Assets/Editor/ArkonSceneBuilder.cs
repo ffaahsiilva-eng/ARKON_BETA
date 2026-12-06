@@ -19,6 +19,11 @@ namespace Arkon.Editor
         private const string ScenePath = "Assets/Scenes/ArkonMain.unity";
         private const string PlayerModelPath = "Assets/Models/CharInicial.glb";
         private const string HairModelPath = "Assets/Models/CebeloInicial.glb";
+        private const string HairMaterialPath = "Assets/Materials/HairCebelo.mat";
+        /// Escala do cabelo no mundo: eixos locais do GLB são (profundidade, altura, largura).
+        private static readonly Vector3 HairWorldScale = new Vector3(0.38f, 0.48f, 0.54f);
+        /// Centro do crânio em relação ao osso Head (medido no bind pose do CharInicial).
+        private static readonly Vector3 HairHeadCenterOffset = new Vector3(0.046f, 0.145f, -0.061f);
 
         private static Shader LitShader => Shader.Find("Universal Render Pipeline/Lit");
         private static Shader UnlitShader => Shader.Find("Universal Render Pipeline/Unlit");
@@ -690,14 +695,28 @@ namespace Arkon.Editor
 
             var pivot = new GameObject("HairPivot");
             pivot.transform.SetParent(head, false);
-            pivot.transform.localPosition = new Vector3(0f, 0.068f, -0.01f);
-            pivot.transform.localRotation = Quaternion.identity;
-            pivot.transform.localScale = Vector3.one * 0.17242746f;
+            // O GLB do cabelo é uma cabeça inteira: ele olha para o eixo local +X,
+            // então gira para olhar para a frente do personagem (+Z) e fica
+            // centrado no meio do crânio, um pouco acima do osso Head.
+            var basis = playerRoot != null ? playerRoot.rotation : Quaternion.identity;
+            pivot.transform.rotation = basis * Quaternion.Euler(0f, 270f, 0f);
+            pivot.transform.position = head.position + basis * HairHeadCenterOffset;
+            float headScale = Mathf.Max(head.lossyScale.x, 0.0001f);
+            pivot.transform.localScale = HairWorldScale / headScale;
 
             var hair = (GameObject)PrefabUtility.InstantiatePrefab(hairPrefab, pivot.transform);
             hair.transform.localPosition = Vector3.zero;
             hair.transform.localRotation = Quaternion.identity;
             hair.transform.localScale = Vector3.one;
+
+            // O GLB traz a cabeça-manequim junto com o cabelo. O material de corte
+            // descarta os pixels de pele, então só o cabelo aparece.
+            var hairMaterial = AssetDatabase.LoadAssetAtPath<Material>(HairMaterialPath);
+            if (hairMaterial != null)
+            {
+                var renderer = hair.GetComponentInChildren<MeshRenderer>();
+                if (renderer != null) renderer.sharedMaterial = hairMaterial;
+            }
 
             var wind = pivot.AddComponent<HairWindPhysics>();
             wind.playerRoot = playerRoot;
