@@ -30,9 +30,13 @@ namespace Arkon.Editor
                 visual = vGo.transform;
             }
 
-            // Remove modelo antigo
+            // Remove apenas modelos de personagem antigos (preserva ContactShadow)
             for (int i = visual.childCount - 1; i >= 0; i--)
-                Object.DestroyImmediate(visual.GetChild(i).gameObject);
+            {
+                var ch = visual.GetChild(i);
+                if (ch.name != "ContactShadow")
+                    Object.DestroyImmediate(ch.gameObject);
+            }
 
             var glb = AssetDatabase.LoadAssetAtPath<GameObject>(GlbPath);
             if (glb == null)
