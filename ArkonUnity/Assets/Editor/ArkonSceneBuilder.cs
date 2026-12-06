@@ -560,12 +560,8 @@ namespace Arkon.Editor
 
         private static void CreateAcidPuddle(Transform parent, string name, Vector3 pos, Vector3 scale, Palette pal)
         {
-            var go = CreateQuadDecal(parent, name, pos, scale, pal.AcidMat);
-            var col = go.AddComponent<SphereCollider>();
-            col.isTrigger = true;
-            col.radius = 0.5f;
-            col.center = new Vector3(0f, 0.2f, 0f);
-            go.AddComponent<AcidPuddle>();
+            // Poça puramente decorativa: sem collider nem dano.
+            CreateQuadDecal(parent, name, pos, scale, pal.AcidMat);
         }
 
         // ------------------------------------------------------------------ player
