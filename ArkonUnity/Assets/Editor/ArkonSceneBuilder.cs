@@ -18,6 +18,7 @@ namespace Arkon.Editor
         private const string MatDir = "Assets/Materials";
         private const string ScenePath = "Assets/Scenes/ArkonMain.unity";
         private const string PlayerModelPath = "Assets/Models/CharInicial.glb";
+        private const string HairModelPath = "Assets/Models/CebeloInicial.glb";
 
         private static Shader LitShader => Shader.Find("Universal Render Pipeline/Lit");
         private static Shader UnlitShader => Shader.Find("Universal Render Pipeline/Unlit");
@@ -627,6 +628,8 @@ namespace Arkon.Editor
                         driver.speedParameter = Arkon.EditorTools.ArkonPlayerRig.SpeedParam;
                         driver.enabled = animator != null;
                     }
+
+                    AttachHair(model, root.transform);
                 }
             }
 
@@ -670,6 +673,34 @@ namespace Arkon.Editor
             CreatePart(visual, "HalberdShaft", PrimitiveType.Cylinder, new Vector3(0.34f, 1.0f, 0.42f), new Vector3(0.04f, 1.05f, 0.04f), shaft, Quaternion.Euler(72f, 0f, 0f));
             CreatePart(visual, "HalberdBlade", PrimitiveType.Cube, new Vector3(0.34f, 1.05f, 1.42f), new Vector3(0.1f, 0.05f, 0.42f), blade, Quaternion.Euler(-12f, 0f, 0f));
             CreatePart(visual, "HalberdGuard", PrimitiveType.Cube, new Vector3(0.34f, 1.05f, 1.18f), new Vector3(0.22f, 0.05f, 0.07f), blade, null);
+        }
+
+        // Prende o cabelo na cabeça do personagem com o balanço de vento já pronto.
+        private static void AttachHair(Transform model, Transform playerRoot)
+        {
+            var hairPrefab = AssetDatabase.LoadAssetAtPath<GameObject>(HairModelPath);
+            if (hairPrefab == null || model == null) return;
+
+            Transform head = null;
+            foreach (var t in model.GetComponentsInChildren<Transform>(true))
+            {
+                if (t.name == "Head") { head = t; break; }
+            }
+            if (head == null) return;
+
+            var pivot = new GameObject("HairPivot");
+            pivot.transform.SetParent(head, false);
+            pivot.transform.localPosition = new Vector3(0f, 0.068f, -0.01f);
+            pivot.transform.localRotation = Quaternion.identity;
+            pivot.transform.localScale = Vector3.one * 0.17242746f;
+
+            var hair = (GameObject)PrefabUtility.InstantiatePrefab(hairPrefab, pivot.transform);
+            hair.transform.localPosition = Vector3.zero;
+            hair.transform.localRotation = Quaternion.identity;
+            hair.transform.localScale = Vector3.one;
+
+            var wind = pivot.AddComponent<HairWindPhysics>();
+            wind.playerRoot = playerRoot;
         }
 
         private static bool TryInstantiateCharInicial(Transform visual)
