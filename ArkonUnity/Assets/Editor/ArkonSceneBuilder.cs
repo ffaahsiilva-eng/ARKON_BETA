@@ -643,8 +643,29 @@ namespace Arkon.Editor
             combat.slashMaterial = pal.Slash;
             combat.hud = hud;
 
+            AttachArmorInventory(root);
+
             root.transform.position = new Vector3(1.6f, 0f, -1.2f);
             return root;
+        }
+
+        // Equipamento de armadura + inventário em papel-doll. As peças vêm do
+        // ArmorSetInicial.glb já dividido em Assets/ArmorParts.
+        private static void AttachArmorInventory(GameObject root)
+        {
+            var equipment = root.AddComponent<ArmorEquipment>();
+            equipment.armorMaterial = AssetDatabase.LoadAssetAtPath<Material>(MatDir + "/ArmorSetMat.mat");
+            equipment.capaceteMesh = AssetDatabase.LoadAssetAtPath<Mesh>("Assets/ArmorParts/Capacete.asset");
+            equipment.peitoralMesh = AssetDatabase.LoadAssetAtPath<Mesh>("Assets/ArmorParts/Peitoral.asset");
+            equipment.coxaLMesh = AssetDatabase.LoadAssetAtPath<Mesh>("Assets/ArmorParts/Coxa_L.asset");
+            equipment.coxaRMesh = AssetDatabase.LoadAssetAtPath<Mesh>("Assets/ArmorParts/Coxa_R.asset");
+            equipment.botaLMesh = AssetDatabase.LoadAssetAtPath<Mesh>("Assets/ArmorParts/Bota_L.asset");
+            equipment.botaRMesh = AssetDatabase.LoadAssetAtPath<Mesh>("Assets/ArmorParts/Bota_R.asset");
+            equipment.luvaLMesh = AssetDatabase.LoadAssetAtPath<Mesh>("Assets/ArmorParts/Luva_L.asset");
+            equipment.luvaRMesh = AssetDatabase.LoadAssetAtPath<Mesh>("Assets/ArmorParts/Luva_R.asset");
+
+            var inventory = root.AddComponent<InventoryUI>();
+            inventory.equipment = equipment;
         }
 
         private static void BuildHunterFallback(Transform visual, Palette pal)
