@@ -85,29 +85,32 @@ namespace Arkon
             switch (slot)
             {
                 case ArmorSlot.Capacete:
-                    // Head bone tem Y=180 relativo ao Visual: -Z local é a FRENTE do rosto
-                    AttachPiece(list, "Equip_Capacete", capaceteMesh, HumanBodyBones.Head, new Vector3(0f, 0.082f, -0.022f), Vector3.zero, 0.39f, new Vector3(1.12f, 1.0f, 1.15f));
+                    // Head bone em CharPrincipalModel tem fwd=+X, right=-Z -> (0, 90, 0) alinha frente (-Z do mesh) para +Z; -X local é frente
+                    AttachPiece(list, "Equip_Capacete", capaceteMesh, HumanBodyBones.Head, new Vector3(-0.02f, 0.085f, 0f), new Vector3(0f, 90f, 0f), 0.39f, new Vector3(1.12f, 1.0f, 1.15f));
                     if (_hairPivot != null) _hairPivot.SetActive(false);
                     break;
 
                 case ArmorSlot.Peitoral:
-                    // Chest bone também tem Y=180 relativo ao Visual: -Z local é a FRENTE do peito
-                    AttachPiece(list, "Equip_Peitoral", peitoralMesh, HumanBodyBones.Chest, new Vector3(0f, 0.035f, -0.015f), Vector3.zero, 0.56f, new Vector3(1.26f, 1.05f, 1.24f));
+                    // Chest bone em CharPrincipalModel tem fwd=+X, right=-Z -> (0, 90, 0) alinha frente do peitoral para +Z
+                    AttachPiece(list, "Equip_Peitoral", peitoralMesh, HumanBodyBones.Chest, new Vector3(-0.02f, 0.03f, 0f), new Vector3(0f, 90f, 0f), 0.56f, new Vector3(1.24f, 1.05f, 1.24f));
                     break;
 
                 case ArmorSlot.Coxas:
-                    AttachPiece(list, "Equip_Coxa_L", coxaLMesh, HumanBodyBones.LeftUpperLeg, new Vector3(0f, 0.11f, 0.005f), new Vector3(0f, 180f, 180f), 0.46f, new Vector3(1.28f, 1.05f, 1.25f));
-                    AttachPiece(list, "Equip_Coxa_R", coxaRMesh, HumanBodyBones.RightUpperLeg, new Vector3(0f, 0.11f, 0.005f), new Vector3(0f, 180f, 180f), 0.46f, new Vector3(1.28f, 1.05f, 1.25f));
+                    // Thigh bones têm fwd=-X, up=-Y -> (0, -90, 180) alinha frente para +Z e cima para +Y
+                    AttachPiece(list, "Equip_Coxa_L", coxaLMesh, HumanBodyBones.LeftUpperLeg, new Vector3(-0.01f, 0.12f, 0f), new Vector3(0f, -90f, 180f), 0.46f, new Vector3(1.26f, 1.05f, 1.24f));
+                    AttachPiece(list, "Equip_Coxa_R", coxaRMesh, HumanBodyBones.RightUpperLeg, new Vector3(-0.01f, 0.12f, 0f), new Vector3(0f, -90f, 180f), 0.46f, new Vector3(1.26f, 1.05f, 1.24f));
                     break;
 
                 case ArmorSlot.Botas:
-                    AttachPiece(list, "Equip_Bota_L", botaLMesh, HumanBodyBones.LeftLowerLeg, new Vector3(0f, 0.22f, 0.028f), new Vector3(0f, 180f, 180f), 0.46f, new Vector3(1.12f, 1.0f, 1.18f));
-                    AttachPiece(list, "Equip_Bota_R", botaRMesh, HumanBodyBones.RightLowerLeg, new Vector3(0f, 0.22f, 0.028f), new Vector3(0f, 180f, 180f), 0.46f, new Vector3(1.12f, 1.0f, 1.18f));
+                    // LowerLeg bones têm fwd=-X, up=-Y, right=-Z -> (0, -90, 180) aponta bico da bota para +Z; -X local é frente do pé
+                    AttachPiece(list, "Equip_Bota_L", botaLMesh, HumanBodyBones.LeftLowerLeg, new Vector3(-0.035f, 0.24f, 0f), new Vector3(0f, -90f, 180f), 0.46f, new Vector3(1.15f, 1.0f, 1.18f));
+                    AttachPiece(list, "Equip_Bota_R", botaRMesh, HumanBodyBones.RightLowerLeg, new Vector3(-0.035f, 0.24f, 0f), new Vector3(0f, -90f, 180f), 0.46f, new Vector3(1.15f, 1.0f, 1.18f));
                     break;
 
                 case ArmorSlot.Luvas:
-                    AttachPiece(list, "Equip_Luva_L", luvaLMesh, HumanBodyBones.LeftLowerArm, new Vector3(0f, 0.155f, 0f), new Vector3(0f, 180f, 180f), 0.35f, new Vector3(1.15f, 1.05f, 1.15f));
-                    AttachPiece(list, "Equip_Luva_R", luvaRMesh, HumanBodyBones.RightLowerArm, new Vector3(0f, 0.155f, 0f), new Vector3(0f, 180f, 180f), 0.35f, new Vector3(1.15f, 1.05f, 1.15f));
+                    // LowerArm bones têm up=-Y (apontando para a mão)
+                    AttachPiece(list, "Equip_Luva_L", luvaLMesh, HumanBodyBones.LeftLowerArm, new Vector3(0f, 0.16f, 0f), new Vector3(0f, -90f, 180f), 0.35f, new Vector3(1.15f, 1.05f, 1.15f));
+                    AttachPiece(list, "Equip_Luva_R", luvaRMesh, HumanBodyBones.RightLowerArm, new Vector3(0f, 0.16f, 0f), new Vector3(0f, 0f, 180f), 0.35f, new Vector3(1.15f, 1.05f, 1.15f));
                     break;
             }
 
