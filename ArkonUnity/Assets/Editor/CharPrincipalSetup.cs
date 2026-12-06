@@ -47,10 +47,14 @@ namespace Arkon.Editor
             var model = (GameObject)PrefabUtility.InstantiatePrefab(glb, visual);
             model.name = "CharPrincipalModel";
             model.transform.localPosition = Vector3.zero;
-            // Toes em CharPrincipal.glb apontam -X; +90° em Y alinha a frente exatamente para +Z (Visual.forward)
-            model.transform.localRotation = Quaternion.Euler(0f, 90f, 0f);
+            model.transform.localRotation = Quaternion.identity;
+            model.transform.localScale = Vector3.one;
 
-            // Escala para ~1.85m de altura e apoia os pés em y = 0
+            // Cria Humanoid Avatar na escala 1:1 e rotação 0 para não distorcer altura/direção do Animator
+            var avatar = BuildMixamoAvatar(model);
+            AssetDatabase.CreateAsset(avatar, AvatarPath);
+
+            // Escala para ~1.85m de altura com pés no chão (y = 0)
             var smr = model.GetComponentInChildren<SkinnedMeshRenderer>(true);
             float scale = 1.688f;
             if (smr != null)
@@ -61,15 +65,9 @@ namespace Arkon.Editor
                     scale = 1.85f / b.size.y;
             }
             model.transform.localScale = Vector3.one * scale;
-            if (smr != null)
-            {
-                Bounds b2 = smr.bounds;
-                model.transform.position += new Vector3(0f, -b2.min.y, 0f);
-            }
-
-            // Cria Humanoid Avatar mapeando os ossos mixamorig:*
-            var avatar = BuildMixamoAvatar(model);
-            AssetDatabase.CreateAsset(avatar, AvatarPath);
+            // Toes em CharPrincipal.glb apontam -X; +90° em Y alinha a frente para +Z
+            model.transform.localRotation = Quaternion.Euler(0f, 90f, 0f);
+            model.transform.localPosition = Vector3.zero;
 
             var anim = model.GetComponent<Animator>();
             if (anim == null) anim = model.AddComponent<Animator>();
