@@ -10,7 +10,6 @@ namespace Arkon.Editor
         private const string GlbPath = "Assets/Models/CharPrincipal.glb";
         private const string AvatarPath = "Assets/Models/CharPrincipalAvatar.asset";
         private const string ControllerPath = "Assets/Animations/PlayerArkon.controller";
-        private const string HairGlbPath = "Assets/Models/CebeloInicial.glb";
 
         [MenuItem("Arkon/Setup CharPrincipal")]
         public static void Setup()
@@ -77,28 +76,6 @@ namespace Arkon.Editor
             anim.avatar = avatar;
             anim.runtimeAnimatorController = AssetDatabase.LoadAssetAtPath<RuntimeAnimatorController>(ControllerPath);
             anim.applyRootMotion = false;
-
-            // Anexa cabelo CebeloInicial.glb no osso Head
-            Transform headBone = anim.GetBoneTransform(HumanBodyBones.Head);
-            var hairPrefab = AssetDatabase.LoadAssetAtPath<GameObject>(HairGlbPath);
-            if (headBone != null && hairPrefab != null)
-            {
-                var pivot = new GameObject("HairPivot");
-                pivot.transform.SetParent(headBone, false);
-                float headScale = Mathf.Max(0.01f, headBone.lossyScale.y);
-                pivot.transform.localScale = Vector3.one * (0.31f / headScale);
-                pivot.transform.localPosition = new Vector3(0f, 0.068f, -0.01f);
-                pivot.transform.localRotation = Quaternion.identity;
-
-                var hairInst = (GameObject)PrefabUtility.InstantiatePrefab(hairPrefab, pivot.transform);
-                hairInst.name = "CebeloInicial";
-                hairInst.transform.localPosition = Vector3.zero;
-                hairInst.transform.localRotation = Quaternion.identity;
-                hairInst.transform.localScale = Vector3.one;
-
-                var wind = pivot.AddComponent<Arkon.HairWindPhysics>();
-                wind.playerRoot = player.transform;
-            }
 
             var ap = player.GetComponent<Arkon.ArkonPlayer>();
             if (ap != null) ap.visualRoot = visual;
