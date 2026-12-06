@@ -7,6 +7,11 @@ using UnityEngine.Rendering.Universal;
 
 namespace Arkon.Editor
 {
+    /// <summary>
+    /// Rebuilds Assets/Scenes/ArkonMain.unity to match the reference video:
+    /// painted isometric dungeon courtyard, warm lamp/brazier pools, cold ambient,
+    /// raised stone walls with caps, props, HUD and enemies.
+    /// </summary>
     public static class ArkonSceneBuilder
     {
         private const string TexDir = "Assets/Textures";
@@ -14,221 +19,560 @@ namespace Arkon.Editor
         private const string ScenePath = "Assets/Scenes/ArkonMain.unity";
         private const string PlayerModelPath = "Assets/Models/CharInicial.glb";
 
-        [InitializeOnLoadMethod]
-        private static void SchedulePlayerModelSync()
-        {
-            EditorApplication.delayCall += SyncPlayerModelIfPlaceholder;
-        }
-
-        private static void SyncPlayerModelIfPlaceholder()
-        {
-            if (EditorApplication.isPlayingOrWillChangePlaymode) return;
-            var activeScene = EditorSceneManager.GetActiveScene();
-            if (!activeScene.IsValid() || activeScene.path != ScenePath) return;
-
-            var player = GameObject.Find("Player");
-            if (player == null) return;
-            var visual = player.transform.Find("Visual");
-            if (visual == null || visual.Find("Coat") == null) return;
-
-            var oldChildren = new GameObject[visual.childCount];
-            for (int i = 0; i < visual.childCount; i++)
-                oldChildren[i] = visual.GetChild(i).gameObject;
-
-            if (!TryInstantiateCharInicial(visual))
-            {
-                Debug.LogError("[ArkonSceneBuilder] Could not load " + PlayerModelPath + " to replace placeholder player.");
-                return;
-            }
-
-            foreach (var child in oldChildren)
-                Object.DestroyImmediate(child);
-
-            EditorSceneManager.MarkSceneDirty(activeScene);
-            EditorSceneManager.SaveScene(activeScene);
-            Debug.Log("[ArkonSceneBuilder] Replaced placeholder player with CharInicial.glb in " + ScenePath);
-        }
+        private static Shader LitShader => Shader.Find("Universal Render Pipeline/Lit");
+        private static Shader UnlitShader => Shader.Find("Universal Render Pipeline/Unlit");
 
         [MenuItem("Arkon/Rebuild Exact Scene")]
         public static void BuildAll()
         {
-            EnsureDir("Assets/Textures");
-            EnsureDir("Assets/Materials");
+            EnsureDir(TexDir);
+            EnsureDir(MatDir);
+            EnsureDir(TexDir + "/Gen");
             EnsureDir("Assets/Scenes");
             EnsureDir("Assets/Settings");
 
             SetupURPAsset();
-            GenerateTextures();
-            AssetDatabase.Refresh();
+            BakeTextures();
+            AssetDatabase.Refresh(ImportAssetOptions.ForceSynchronousImport);
 
             var scene = EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
 
-            Shader toonShader = Shader.Find("Arkon/ToonOutline");
-            if (toonShader == null) toonShader = Shader.Find("Universal Render Pipeline/Lit");
+            var pal = CreatePalette();
 
-            // Materiais
-            Material floorMat = CreateTexturedMat("StoneFloorMat", toonShader, $"{TexDir}/StoneFloor.png", new Color(0.88f, 0.90f, 0.96f), 0.0f);
-            Material outerWallMat = CreateColorMat("OuterWallMat", toonShader, new Color(0.24f, 0.26f, 0.31f), 0.02f);
-            Material innerWallMat = CreateColorMat("InnerWallMat", toonShader, new Color(0.45f, 0.42f, 0.37f), 0.022f);
-            Material pillarMat = CreateColorMat("BlackPillarMat", toonShader, new Color(0.04f, 0.04f, 0.06f), 0.02f);
-            Material ironMat = CreateColorMat("IronMat", toonShader, new Color(0.20f, 0.22f, 0.26f), 0.02f);
-            Material woodMat = CreateColorMat("WoodBarrelMat", toonShader, new Color(0.42f, 0.28f, 0.17f), 0.02f);
-            Material lanternGlowMat = CreateEmissiveMat("LanternGlowMat", new Color(1f, 0.84f, 0.42f), new Color(1f, 0.78f, 0.32f) * 2.2f);
-            Material crystalMat = CreateEmissiveMat("CrystalMat", new Color(0.45f, 0.92f, 0.42f), new Color(0.35f, 0.95f, 0.35f) * 1.6f);
-            Material lanceMat = CreateEmissiveMat("SilverLanceMat", Color.white, new Color(0.82f, 0.95f, 1f) * 2.5f);
-            Material slashMat = CreateEmissiveMat("CyanSlashMat", new Color(0.22f, 0.85f, 1f), new Color(0.18f, 0.82f, 1f) * 2.4f);
+            BuildAtmosphere();
+            BuildGround(pal);
+            BuildWalls(pal);
+            BuildProps(pal);
 
-            // Iluminação ambiente e direcional
-            RenderSettings.ambientMode = UnityEngine.Rendering.AmbientMode.Flat;
-            RenderSettings.ambientLight = new Color(0.18f, 0.20f, 0.26f);
-
-            var dirLightGo = new GameObject("Directional Light");
-            var dirLight = dirLightGo.AddComponent<Light>();
-            dirLight.type = LightType.Directional;
-            dirLight.color = new Color(0.75f, 0.80f, 0.92f);
-            dirLight.intensity = 0.75f;
-            dirLightGo.transform.rotation = Quaternion.Euler(48f, 35f, 0f);
-
-            // Piso da masmorra (16x16 unidades no plano XZ)
-            var floor = GameObject.CreatePrimitive(PrimitiveType.Plane);
-            floor.name = "DungeonFloor";
-            floor.transform.position = new Vector3(0f, 0f, 0f);
-            floor.transform.localScale = new Vector3(1.6f, 1f, 1.6f);
-            floorMat.mainTextureScale = new Vector2(8f, 8f);
-            floor.GetComponent<Renderer>().sharedMaterial = floorMat;
-
-            // Paredes externas e internas
-            var envRoot = new GameObject("Environment");
-            CreateWall(envRoot.transform, "Wall_TopRight", new Vector3(0f, 1.1f, 8f), new Vector3(16.6f, 2.2f, 0.7f), outerWallMat);
-            CreateWall(envRoot.transform, "Wall_TopLeft", new Vector3(-8f, 1.1f, 0f), new Vector3(0.7f, 2.2f, 16.6f), outerWallMat);
-            CreateWall(envRoot.transform, "Wall_BottomLeft", new Vector3(0f, 0.75f, -8f), new Vector3(16.6f, 1.5f, 0.7f), outerWallMat);
-            CreateWall(envRoot.transform, "Wall_BottomRight", new Vector3(8f, 0.75f, 0f), new Vector3(0.7f, 1.5f, 16.6f), outerWallMat);
-
-            // Muro divisor interno (exatamente como no vídeo, com passagem no meio)
-            CreateWall(envRoot.transform, "InnerWall_Left", new Vector3(0.4f, 0.8f, -4.6f), new Vector3(0.65f, 1.6f, 6.2f), innerWallMat);
-            CreateWall(envRoot.transform, "InnerWall_Right", new Vector3(0.4f, 0.8f, 3.6f), new Vector3(0.65f, 1.6f, 5.4f), innerWallMat);
-
-            // 2 Pilares cilíndricos pretos
-            CreatePillar(envRoot.transform, "BlackPillar_Left", new Vector3(-2.6f, 0.95f, -2.5f), pillarMat);
-            CreatePillar(envRoot.transform, "BlackPillar_Top", new Vector3(-2.8f, 0.95f, 3.8f), pillarMat);
-
-            // 2 Postes góticos com luz quente
-            CreateStreetlamp(envRoot.transform, "Streetlamp_1", new Vector3(1.35f, 0f, 0.7f), ironMat, lanternGlowMat);
-            CreateStreetlamp(envRoot.transform, "Streetlamp_2", new Vector3(1.35f, 0f, 4.4f), ironMat, lanternGlowMat);
-
-            // 2 Braseiros com fogo na câmara esquerda
-            CreateBrazier(envRoot.transform, "Brazier_1", new Vector3(-5.8f, 0f, -2.0f), ironMat);
-            CreateBrazier(envRoot.transform, "Brazier_2", new Vector3(-4.2f, 0f, 0.1f), ironMat);
-
-            // Decais de piso (Grade de esgoto, Poças ácidas, Símbolo ocultista)
-            CreateFloorDecal(envRoot.transform, "SewerGrate", new Vector3(3.2f, 0.015f, -1.2f), new Vector3(1.2f, 1f, 1.2f), $"{TexDir}/SewerGrate.png", false);
-            CreateFloorDecal(envRoot.transform, "OccultSigil", new Vector3(-1.8f, 0.015f, 2.2f), new Vector3(1.8f, 1f, 1.8f), $"{TexDir}/OccultSigil.png", false);
-
-            CreateAcidPuddle(envRoot.transform, "AcidPuddle_1", new Vector3(3.4f, 0.02f, 1.0f), new Vector3(1.9f, 1f, 1.6f));
-            CreateAcidPuddle(envRoot.transform, "AcidPuddle_2", new Vector3(4.5f, 0.02f, 2.7f), new Vector3(1.8f, 1f, 1.5f));
-
-            // Cristal verde brilhante na borda inferior
-            CreateGreenCrystal(envRoot.transform, new Vector3(6.6f, 0.25f, -3.5f), crystalMat, innerWallMat);
-
-            // Grades de ferro e barris
-            CreateIronFence(envRoot.transform, new Vector3(7.4f, 0f, -1.0f), ironMat);
-            CreateBarrel(envRoot.transform, "Barrel_1", new Vector3(6.5f, 0f, 6.4f), woodMat, ironMat);
-            CreateBarrel(envRoot.transform, "Barrel_2", new Vector3(7.0f, 0f, 5.8f), woodMat, ironMat);
-
-            // HUD Canvas
             var hud = BuildHUD();
+            var despertar = BuildDespertar(pal);
+            var player = BuildPlayer(pal, hud, despertar.circle, despertar.light);
 
-            // Círculo arcano do DESPERTAR
-            var despertarCircle = CreateDespertarCircleObj();
-            var despertarLightGo = new GameObject("DespertarPointLight");
-            var despertarLight = despertarLightGo.AddComponent<Light>();
-            despertarLight.type = LightType.Point;
-            despertarLight.color = new Color(0.22f, 0.85f, 1f);
-            despertarLight.range = 7f;
-            despertarLight.intensity = 3.2f;
-            despertarLight.enabled = false;
+            BuildEnemies(pal);
+            BuildCamera(player.transform);
+            BuildPostProcessing();
 
-            // Jogador (Caçador/Arcanista idêntico ao vídeo)
-            var playerGo = BuildPlayer(toonShader, hud, despertarCircle, despertarLight, lanceMat, slashMat);
-            playerGo.transform.position = new Vector3(1.2f, 0f, -0.3f);
-
-            // Inimigos idênticos ao vídeo
-            BuildEnemy(EnemyKind.Ghoul, new Vector3(-1.4f, 0f, -1.8f), toonShader);
-            BuildEnemy(EnemyKind.Chimera, new Vector3(-3.8f, 0f, 0.8f), toonShader);
-            BuildEnemy(EnemyKind.Imp, new Vector3(-1.6f, 0f, 5.4f), toonShader);
-
-            // Câmera Isométrica Ortográfica (exata 2:1)
-            var camGo = new GameObject("Main Camera");
-            camGo.tag = "MainCamera";
-            var cam = camGo.AddComponent<Camera>();
-            cam.orthographic = true;
-            cam.orthographicSize = 5.8f;
-            cam.backgroundColor = new Color(0.035f, 0.04f, 0.06f);
-            cam.clearFlags = CameraClearFlags.SolidColor;
-            camGo.transform.rotation = Quaternion.Euler(30f, 45f, 0f);
-            var isoCam = camGo.AddComponent<IsometricCamera>();
-            isoCam.target = playerGo.transform;
-            isoCam.offset = new Vector3(-11f, 10.6f, -11f);
-            camGo.transform.position = playerGo.transform.position + isoCam.offset;
-
+            EditorSceneManager.MarkSceneDirty(scene);
             EditorSceneManager.SaveScene(scene, ScenePath);
             EditorBuildSettings.scenes = new[] { new EditorBuildSettingsScene(ScenePath, true) };
             AssetDatabase.SaveAssets();
-            Debug.Log("[ArkonSceneBuilder] Scene built successfully at " + ScenePath);
+            Debug.Log("[ArkonSceneBuilder] Scene rebuilt at " + ScenePath);
         }
 
-        private static GameObject BuildPlayer(Shader toon, ArkonHUD hud, GameObject despertarObj, Light despertarLight, Material lanceMat, Material slashMat)
+        // ---------------------------------------------------------------- palette
+
+        private class Palette
+        {
+            public Material SlateFloor, SandFloor, BrickFace, BrickFaceWarm, BrickDark, WallTop, Curb, DarkVoid;
+            public Material Iron, DarkIron, Wood, WoodDark, Bone, Crystal;
+            public Material LampGlow, FireGlow, CrystalGlow, Halo, Shadow, Slash, Lance;
+            public Material GhoulSkin, GhoulCloth, ChimeraBody, ChimeraTail, ImpBody, ImpHorn;
+            public Material SigilMat, GrateMat, AcidMat;
+        }
+
+        private static Palette CreatePalette()
+        {
+            var p = new Palette
+            {
+                SlateFloor = TexturedMat("SlateFloorMat", TexDir + "/Gen/slate_floor.png", Color.white),
+                SandFloor = TexturedMat("SandFloorMat", TexDir + "/Gen/sand_floor.png", new Color(0.98f, 0.95f, 0.9f)),
+                BrickFace = TexturedMat("BrickFaceMat", TexDir + "/Gen/brick_cool.png", Color.white),
+                BrickFaceWarm = TexturedMat("BrickFaceWarmMat", TexDir + "/Gen/brick_warm.png", new Color(1f, 0.88f, 0.74f)),
+                BrickDark = TexturedMat("BrickDarkMat", TexDir + "/Gen/brick_cool.png", new Color(0.46f, 0.48f, 0.54f)),
+                WallTop = TexturedMat("WallTopMat", TexDir + "/Gen/wall_top.png", Color.white),
+                Curb = TexturedMat("CurbMat", TexDir + "/Gen/curb.png", Color.white),
+                DarkVoid = GetOrCreate("DarkVoidMat", LitShader, new Color(0.05f, 0.055f, 0.075f)),
+                Iron = GetOrCreate("IronMat", LitShader, new Color(0.22f, 0.24f, 0.29f)),
+                DarkIron = GetOrCreate("DarkIronMat", LitShader, new Color(0.12f, 0.13f, 0.16f)),
+                Wood = GetOrCreate("WoodBarrelMat", LitShader, new Color(0.44f, 0.31f, 0.19f)),
+                WoodDark = GetOrCreate("WoodDarkMat", LitShader, new Color(0.27f, 0.19f, 0.12f)),
+                Bone = GetOrCreate("BoneMat", LitShader, new Color(0.79f, 0.77f, 0.72f)),
+                Crystal = EmissiveMat("CrystalMat", new Color(0.45f, 0.9f, 0.45f), new Color(0.35f, 0.95f, 0.35f), 2.2f),
+                LampGlow = EmissiveMat("LanternGlowMat", new Color(1f, 0.88f, 0.55f), new Color(1f, 0.78f, 0.35f), 1.6f),
+                FireGlow = EmissiveMat("FireGlowMat", new Color(1f, 0.55f, 0.18f), new Color(1f, 0.45f, 0.1f), 1.1f),
+                CrystalGlow = EmissiveMat("CrystalGlowMat", new Color(0.5f, 1f, 0.5f), new Color(0.4f, 1f, 0.4f), 2.0f),
+                Halo = CreateTransparentMat("HaloMat", TexDir + "/Gen/halo.png", Color.white, true),
+                Shadow = CreateTransparentMat("ContactShadowMat", TexDir + "/Gen/shadow.png", new Color(1f, 1f, 1f, 0.62f), false),
+                Slash = EmissiveMat("CyanSlashMat", new Color(0.3f, 0.9f, 1f), new Color(0.2f, 0.85f, 1f), 2.8f),
+                Lance = EmissiveMat("SilverLanceMat", Color.white, new Color(0.85f, 0.95f, 1f), 3f),
+                GhoulSkin = GetOrCreate("GhoulSkinMat", LitShader, new Color(0.79f, 0.78f, 0.73f)),
+                GhoulCloth = GetOrCreate("GhoulClothMat", LitShader, new Color(0.22f, 0.2f, 0.19f)),
+                ChimeraBody = GetOrCreate("ChimeraBodyMat", LitShader, new Color(0.73f, 0.67f, 0.58f)),
+                ChimeraTail = GetOrCreate("ChimeraRedTailMat", LitShader, new Color(0.74f, 0.19f, 0.19f)),
+                ImpBody = GetOrCreate("ImpBodyMat", LitShader, new Color(0.74f, 0.17f, 0.17f)),
+                ImpHorn = GetOrCreate("ImpHornMat", LitShader, new Color(0.95f, 0.5f, 0.08f)),
+                SigilMat = CreateTransparentMat("OccultSigilMat", TexDir + "/Gen/sigil.png", Color.white, false),
+                GrateMat = TexturedMat("SewerGrateMat", TexDir + "/Gen/grate.png", Color.white),
+                AcidMat = CreateTransparentMat("AcidPuddleMat", TexDir + "/Gen/acid.png", new Color(0.5f, 0.58f, 0.3f, 0.8f), false)
+            };
+            EnsureFireMaterial();
+            return p;
+        }
+
+        private static void EnsureFireMaterial()
+        {
+            var path = MatDir + "/FireParticleMat.mat";
+            if (AssetDatabase.LoadAssetAtPath<Material>(path) != null) return;
+            var shader = Shader.Find("Universal Render Pipeline/Particles/Unlit");
+            if (shader == null) return;
+            var mat = new Material(shader);
+            mat.SetFloat("_Surface", 1f);
+            mat.SetFloat("_Blend", 2f);
+            mat.SetColor("_BaseColor", new Color(1f, 0.62f, 0.16f, 0.95f));
+            AssetDatabase.CreateAsset(mat, path);
+        }
+
+        private static void BuildAtmosphere()
+        {
+            RenderSettings.ambientMode = AmbientMode.Trilight;
+            RenderSettings.ambientSkyColor = new Color(0.21f, 0.25f, 0.34f);
+            RenderSettings.ambientEquatorColor = new Color(0.145f, 0.165f, 0.23f);
+            RenderSettings.ambientGroundColor = new Color(0.05f, 0.055f, 0.075f);
+            RenderSettings.fog = false;
+
+            var dirGo = new GameObject("MoonLight");
+            var dir = dirGo.AddComponent<Light>();
+            dir.type = LightType.Directional;
+            dir.color = new Color(0.55f, 0.66f, 0.92f);
+            dir.intensity = 0.45f;
+            dir.shadows = LightShadows.Soft;
+            dir.shadowStrength = 0.42f;
+            dir.shadowBias = 0.08f;
+            dir.shadowNormalBias = 0.9f;
+            dirGo.transform.rotation = Quaternion.Euler(58f, -30f, 0f);
+        }
+
+        // ------------------------------------------------------------------ ground
+
+        private static void BuildGround(Palette pal)
+        {
+            var envRoot = new GameObject("Environment").transform;
+
+            // platform slab: floor + visible thickness so it does not look like a floating plane
+            var slab = GameObject.CreatePrimitive(PrimitiveType.Cube);
+            slab.name = "DungeonSlab";
+            slab.transform.SetParent(envRoot, false);
+            slab.transform.position = new Vector3(0f, -3.26f, 0f);
+            slab.transform.localScale = new Vector3(14.6f, 6.4f, 14.6f);
+            slab.GetComponent<Renderer>().sharedMaterial = pal.DarkVoid;
+
+            var floor = GameObject.CreatePrimitive(PrimitiveType.Plane);
+            floor.name = "SlateFloor";
+            floor.transform.SetParent(envRoot, false);
+            floor.transform.position = new Vector3(0f, 0f, 0f);
+            floor.transform.localScale = new Vector3(1.4f, 1f, 1.4f); // 14 x 14 units
+            var floorRend = floor.GetComponent<Renderer>();
+            floorRend.sharedMaterial = pal.SlateFloor;
+            SetTiling(floorRend, 4.2f, 4.2f);
+
+            // foundation faces under the near parapet: the terrace reads as a thick stone block
+            // dropping into the void instead of a thin plane
+            var cliffS = CreateBox(envRoot, "CliffFace_S", new Vector3(0f, -1.35f, -7.52f), new Vector3(14.9f, 2.6f, 0.5f), pal.BrickDark);
+            if (cliffS != null) SetTiling(cliffS.GetComponent<Renderer>(), 5f, 1f);
+            var cliffW = CreateBox(envRoot, "CliffFace_W", new Vector3(-7.52f, -1.35f, 0f), new Vector3(0.5f, 2.6f, 14.9f), pal.BrickDark);
+            if (cliffW != null) SetTiling(cliffW.GetComponent<Renderer>(), 5f, 1f);
+
+            // sandstone chamber floor, slightly raised, in the north-west section
+            var sand = GameObject.CreatePrimitive(PrimitiveType.Plane);
+            sand.name = "SandFloor";
+            sand.transform.SetParent(envRoot, false);
+            sand.transform.position = new Vector3(-3.5f, 0.025f, 3.4f);
+            sand.transform.localScale = new Vector3(0.68f, 1f, 0.68f); // 6.8 x 6.8
+            var sandRend = sand.GetComponent<Renderer>();
+            sandRend.sharedMaterial = pal.SandFloor;
+            SetTiling(sandRend, 1.4f, 1.4f);
+
+            // stone rim around the walkway
+            BuildRim(envRoot, pal);
+
+            // floor decals
+            CreateQuadDecal(envRoot, "SewerGrate", new Vector3(1.6f, 0.012f, -3.1f), new Vector3(1.4f, 1.4f, 1f), pal.GrateMat);
+            CreateQuadDecal(envRoot, "OccultSigil", new Vector3(-3.6f, 0.032f, 4.4f), new Vector3(2.8f, 2.8f, 1f), pal.SigilMat);
+            CreateQuadDecal(envRoot, "OccultSigil2", new Vector3(-1.4f, 0.032f, 1.6f), new Vector3(2.2f, 2.2f, 1f), pal.SigilMat);
+
+            CreateAcidPuddle(envRoot, "AcidPuddle_1", new Vector3(4.0f, 0.02f, -1.2f), new Vector3(1.9f, 1.6f, 1f), pal);
+            CreateAcidPuddle(envRoot, "AcidPuddle_2", new Vector3(5.0f, 0.02f, 0.9f), new Vector3(1.7f, 1.4f, 1f), pal);
+            CreateAcidPuddle(envRoot, "AcidPuddle_3", new Vector3(2.6f, 0.02f, -5.4f), new Vector3(1.5f, 1.2f, 1f), pal);
+        }
+
+        private static void BuildRim(Transform parent, Palette pal)
+        {
+            // low carved border running along the outside of the walkway
+            const float y = 0.14f;
+            CreateBox(parent, "Rim_South", new Vector3(0f, y, -7.0f), new Vector3(14.2f, 0.28f, 0.8f), pal.Curb);
+            CreateBox(parent, "Rim_East", new Vector3(7.0f, y, 0f), new Vector3(0.8f, 0.28f, 14.2f), pal.Curb);
+
+            // dark top strip just past the rim, reads as the void edge
+            CreateBox(parent, "VoidEdge_S", new Vector3(0f, 0.05f, -7.9f), new Vector3(16f, 0.1f, 1.2f), pal.DarkVoid);
+            CreateBox(parent, "VoidEdge_E", new Vector3(7.9f, 0.05f, 0f), new Vector3(1.2f, 0.1f, 16f), pal.DarkVoid);
+        }
+
+        // ------------------------------------------------------------------- walls
+
+        private static void BuildWalls(Palette pal)
+        {
+            var root = new GameObject("Walls").transform;
+
+            // far edges: tall outer walls
+            IsoWall(root, "Wall_North", new Vector3(-7.0f, 0f, 7.0f), new Vector3(7.0f, 0f, 7.0f), 1.0f, 3.2f, pal.BrickFace, pal.WallTop);
+            IsoWall(root, "Wall_East", new Vector3(7.0f, 0f, -7.0f), new Vector3(7.0f, 0f, 7.0f), 1.0f, 3.4f, pal.BrickFace, pal.WallTop);
+
+            // near edges: thick carved parapet over the drop
+            IsoWall(root, "Wall_South", new Vector3(-7.0f, 0f, -7.0f), new Vector3(7.0f, 0f, -7.0f), 0.9f, 1.35f, pal.BrickFaceWarm, pal.Curb, true);
+            IsoWall(root, "Wall_West", new Vector3(-7.0f, 0f, -7.0f), new Vector3(-7.0f, 0f, 7.0f), 0.9f, 1.35f, pal.BrickFaceWarm, pal.Curb, true);
+
+            // solid parapet corner: the drop reads as one continuous stone edge
+            CreateBox(root, "CornerBlock", new Vector3(-6.55f, 0.68f, -6.55f), new Vector3(1.9f, 1.36f, 1.9f), pal.BrickFaceWarm);
+
+            // divider enclosing the sandstone chamber (north-west quadrant)
+            IsoWall(root, "Divider_A", new Vector3(0.1f, 0f, 0.1f), new Vector3(0.1f, 0f, 7.0f), 0.9f, 1.85f, pal.BrickFace, pal.WallTop);
+            IsoWall(root, "Divider_B", new Vector3(-7.0f, 0f, 0.1f), new Vector3(-2.8f, 0f, 0.1f), 0.9f, 1.85f, pal.BrickFace, pal.WallTop);
+
+            // gate posts on both sides of the chamber opening
+            CreateBox(root, "GatePost_L", new Vector3(-2.55f, 1.05f, 0.1f), new Vector3(0.45f, 2.1f, 1.05f), pal.BrickFace);
+            CreateBox(root, "GatePost_R", new Vector3(-0.35f, 1.05f, 0.1f), new Vector3(0.45f, 2.1f, 1.05f), pal.BrickFace);
+            CreateBox(root, "GatePost_L_Cap", new Vector3(-2.55f, 2.19f, 0.1f), new Vector3(0.55f, 0.18f, 1.15f), pal.WallTop);
+            CreateBox(root, "GatePost_R_Cap", new Vector3(-0.35f, 2.19f, 0.1f), new Vector3(0.55f, 0.18f, 1.15f), pal.WallTop);
+
+            // black pillars
+            CreatePillar(root, "BlackPillar_1", new Vector3(-2.0f, 0f, -2.2f), pal);
+            CreatePillar(root, "BlackPillar_2", new Vector3(3.0f, 0f, 2.0f), pal);
+
+            // wall stains on the floor next to the walls
+            CreateQuadDecal(root, "Stain_1", new Vector3(2.4f, 0.011f, 4.6f), new Vector3(2.2f, 1.6f, 1f), pal.Shadow);
+            CreateQuadDecal(root, "Stain_2", new Vector3(-1.2f, 0.011f, -4.4f), new Vector3(2.6f, 1.8f, 1f), pal.Shadow);
+        }
+
+        private static void IsoWall(Transform parent, string name, Vector3 a, Vector3 b, float thickness, float height, Material face, Material top, bool engravedTop = false)
+        {
+            float length = Vector3.Distance(a, b);
+            Vector3 mid = (a + b) * 0.5f;
+            bool alongX = Mathf.Abs(b.x - a.x) > Mathf.Abs(b.z - a.z);
+
+            var body = CreateBox(parent, name, mid + Vector3.up * (height * 0.5f),
+                alongX ? new Vector3(length, height, thickness) : new Vector3(thickness, height, length), face);
+            if (body != null)
+            {
+                var r = body.GetComponent<Renderer>();
+                SetTiling(r, length / 3.4f, Mathf.Max(1f, height / 2.6f));
+            }
+
+            var cap = CreateBox(parent, name + "_Cap", mid + Vector3.up * (height + 0.09f),
+                alongX ? new Vector3(length + 0.22f, 0.18f, thickness + 0.22f) : new Vector3(thickness + 0.22f, 0.18f, length + 0.22f), top);
+            if (cap != null) SetTiling(cap.GetComponent<Renderer>(), engravedTop ? length / 2.2f : length / 4f, engravedTop ? 1f : 0.5f);
+
+            // base plinth: grounds the wall instead of it floating
+            var plinth = CreateBox(parent, name + "_Base", mid + Vector3.up * 0.09f,
+                alongX ? new Vector3(length + 0.1f, 0.18f, thickness + 0.12f) : new Vector3(thickness + 0.12f, 0.18f, length + 0.1f), top);
+            if (plinth != null) SetTiling(plinth.GetComponent<Renderer>(), length / 3f, 0.4f);
+        }
+
+        // ------------------------------------------------------------------- props
+
+        private static void BuildProps(Palette pal)
+        {
+            var root = new GameObject("Props").transform;
+
+            // lamp posts along the divider, warm pools on the walkway
+            CreateLampPost(root, "Streetlamp_1", new Vector3(1.15f, 0f, 0.9f), pal);
+            CreateLampPost(root, "Streetlamp_2", new Vector3(4.7f, 0f, 1.3f), pal);
+
+            // braziers inside the sandstone chamber
+            CreateBrazier(root, "Brazier_1", new Vector3(-4.6f, 0f, 2.2f), pal);
+            CreateBrazier(root, "Brazier_2", new Vector3(-2.4f, 0f, 4.8f), pal);
+            CreateBrazier(root, "Brazier_3", new Vector3(-5.6f, 0f, 5.4f), pal);
+
+            // green crystal on the south edge
+            CreateGreenCrystal(root, new Vector3(-0.8f, 0f, -5.6f), pal);
+
+            // barrels on the far walkway
+            CreateBarrel(root, "Barrel_1", new Vector3(5.9f, 0f, 6.0f), pal);
+            CreateBarrel(root, "Barrel_2", new Vector3(6.4f, 0f, 5.2f), pal);
+            CreateBarrel(root, "Barrel_3", new Vector3(5.4f, 0f, 5.1f), pal);
+
+            // wooden well cranes
+            CreateWellCrane(root, "WellCrane_1", new Vector3(6.1f, 0f, -2.6f), 0f, pal);
+            CreateWellCrane(root, "WellCrane_2", new Vector3(-5.4f, 0f, -4.4f), 90f, pal);
+
+            // iron gate across the chamber opening and a fence on the south walkway
+            CreateIronFence(root, "Gate", new Vector3(-1.45f, 0f, 0.1f), 0f, pal);
+            CreateIronFence(root, "Fence_2", new Vector3(3.4f, 0f, -6.3f), 0f, pal);
+
+            // scattered rubble and crates, the reference floor is never bare
+            CreateRubble(root, "Rubble_1", new Vector3(-6.2f, 0f, -3.4f), pal);
+            CreateRubble(root, "Rubble_2", new Vector3(5.2f, 0f, 1.6f), pal);
+            CreateRubble(root, "Rubble_3", new Vector3(1.9f, 0f, 5.4f), pal);
+            CreateRubble(root, "Rubble_4", new Vector3(-2.6f, 0f, -5.6f), pal);
+            CreateCrate(root, "Crate_1", new Vector3(4.5f, 0f, 6.3f), pal);
+            CreateCrate(root, "Crate_2", new Vector3(5.1f, 0f, 6.9f), pal);
+        }
+
+        private static void CreateLampPost(Transform parent, string name, Vector3 pos, Palette pal)
+        {
+            var root = new GameObject(name).transform;
+            root.SetParent(parent, false);
+            root.position = pos;
+
+            CreatePart(root, "Base", PrimitiveType.Cube, new Vector3(0f, 0.09f, 0f), new Vector3(0.42f, 0.18f, 0.42f), pal.Iron, null);
+            CreatePart(root, "Base2", PrimitiveType.Cube, new Vector3(0f, 0.22f, 0f), new Vector3(0.28f, 0.12f, 0.28f), pal.Iron, null);
+            CreatePart(root, "Post", PrimitiveType.Cylinder, new Vector3(0f, 1.15f, 0f), new Vector3(0.09f, 1.05f, 0.09f), pal.Iron, null);
+            CreatePart(root, "Arm", PrimitiveType.Cube, new Vector3(0f, 2.18f, 0f), new Vector3(0.5f, 0.06f, 0.06f), pal.Iron, null);
+            CreatePart(root, "LanternCage", PrimitiveType.Cube, new Vector3(0f, 2.36f, 0f), new Vector3(0.26f, 0.32f, 0.26f), pal.LampGlow, null);
+            CreatePart(root, "LanternTop", PrimitiveType.Cube, new Vector3(0f, 2.56f, 0f), new Vector3(0.34f, 0.09f, 0.34f), pal.Iron, null);
+            CreatePart(root, "Finial", PrimitiveType.Sphere, new Vector3(0f, 2.65f, 0f), new Vector3(0.1f, 0.14f, 0.1f), pal.Iron, null);
+
+            CreateGlow(root, new Vector3(0f, 2.36f, 0f), 1.6f, pal.Halo);
+            CreatePointLight(root, new Vector3(0f, 1.7f, 0f), new Color(1f, 0.74f, 0.36f), 10.5f, 9f, false);
+            CreateGroundPool(root, "LampPool", new Vector3(0f, 0.012f, 0f), 5.4f, new Color(1f, 0.72f, 0.36f, 0.32f), pal);
+        }
+
+        private static void CreateBrazier(Transform parent, string name, Vector3 pos, Palette pal)
+        {
+            var root = new GameObject(name).transform;
+            root.SetParent(parent, false);
+            root.position = pos;
+
+            CreatePart(root, "Leg1", PrimitiveType.Cylinder, new Vector3(0.22f, 0.3f, 0.16f), new Vector3(0.07f, 0.32f, 0.07f), pal.Iron, Quaternion.Euler(8f, 0f, -12f));
+            CreatePart(root, "Leg2", PrimitiveType.Cylinder, new Vector3(-0.24f, 0.3f, 0.14f), new Vector3(0.07f, 0.32f, 0.07f), pal.Iron, Quaternion.Euler(8f, 0f, 12f));
+            CreatePart(root, "Leg3", PrimitiveType.Cylinder, new Vector3(0f, 0.3f, -0.26f), new Vector3(0.07f, 0.32f, 0.07f), pal.Iron, Quaternion.Euler(-12f, 0f, 0f));
+            CreatePart(root, "Bowl", PrimitiveType.Cylinder, new Vector3(0f, 0.66f, 0f), new Vector3(0.66f, 0.13f, 0.66f), pal.Iron, null);
+            CreatePart(root, "BowlInner", PrimitiveType.Cylinder, new Vector3(0f, 0.72f, 0f), new Vector3(0.54f, 0.05f, 0.54f), pal.FireGlow, null);
+
+            var fire = new GameObject("Fire").transform;
+            fire.SetParent(root, false);
+            fire.localPosition = new Vector3(0f, 0.78f, 0f);
+            var ps = fire.gameObject.AddComponent<ParticleSystem>();
+            var main = ps.main;
+            main.startLifetime = 0.5f;
+            main.startSpeed = 0.85f;
+            main.startSize = 0.24f;
+            main.startColor = new Color(1f, 0.55f, 0.14f, 0.95f);
+            main.maxParticles = 60;
+            var shape = ps.shape;
+            shape.shapeType = ParticleSystemShapeType.Cone;
+            shape.radius = 0.13f;
+            shape.angle = 8f;
+            var emission = ps.emission;
+            emission.rateOverTime = 26f;
+            var colorOverLifetime = ps.colorOverLifetime;
+            colorOverLifetime.enabled = true;
+            var grad = new Gradient();
+            grad.SetKeys(
+                new[] { new GradientColorKey(new Color(1f, 0.85f, 0.35f), 0f), new GradientColorKey(new Color(0.95f, 0.35f, 0.06f), 1f) },
+                new[] { new GradientAlphaKey(1f, 0f), new GradientAlphaKey(0f, 1f) });
+            colorOverLifetime.color = grad;
+            var psRend = fire.GetComponent<ParticleSystemRenderer>();
+            psRend.sharedMaterial = LoadMat("FireParticleMat");
+
+            CreateGlow(root, new Vector3(0f, 1.0f, 0f), 1.5f, pal.Halo);
+            var light = CreatePointLight(root, new Vector3(0f, 1.25f, 0f), new Color(1f, 0.64f, 0.32f), 7.6f, 2.8f, false);
+            light.gameObject.AddComponent<BrazierFlicker>().targetLight = light;
+            CreateGroundPool(root, "BrazierPool", new Vector3(0f, 0.012f, 0f), 7.2f, new Color(1f, 0.6f, 0.22f, 0.38f), pal);
+        }
+
+        private static void CreateGreenCrystal(Transform parent, Vector3 pos, Palette pal)
+        {
+            var root = new GameObject("GreenCrystal").transform;
+            root.SetParent(parent, false);
+            root.position = pos;
+
+            CreatePart(root, "RockBase", PrimitiveType.Cylinder, new Vector3(0f, 0.08f, 0f), new Vector3(0.9f, 0.09f, 0.9f), pal.WallTop, null);
+            CreatePart(root, "Shard_Main", PrimitiveType.Cube, new Vector3(0f, 0.62f, 0f), new Vector3(0.26f, 1.05f, 0.26f), pal.Crystal, Quaternion.Euler(6f, 18f, -5f));
+            CreatePart(root, "Shard_L", PrimitiveType.Cube, new Vector3(-0.24f, 0.36f, 0.1f), new Vector3(0.16f, 0.6f, 0.16f), pal.Crystal, Quaternion.Euler(-10f, 0f, 16f));
+            CreatePart(root, "Shard_R", PrimitiveType.Cube, new Vector3(0.22f, 0.3f, -0.12f), new Vector3(0.14f, 0.5f, 0.14f), pal.Crystal, Quaternion.Euler(12f, 0f, -18f));
+
+            CreateGlow(root, new Vector3(0f, 0.7f, 0f), 2.0f, pal.Halo);
+            CreatePointLight(root, new Vector3(0f, 0.8f, 0f), new Color(0.5f, 1f, 0.45f), 4.6f, 2.2f, false);
+            CreateGroundPool(root, "CrystalPool", new Vector3(0f, 0.012f, 0f), 4.6f, new Color(0.5f, 1f, 0.45f, 0.32f), pal);
+        }
+
+        private static void CreateBarrel(Transform parent, string name, Vector3 pos, Palette pal)
+        {
+            var root = new GameObject(name).transform;
+            root.SetParent(parent, false);
+            root.position = pos;
+            CreatePart(root, "Body", PrimitiveType.Cylinder, new Vector3(0f, 0.42f, 0f), new Vector3(0.52f, 0.42f, 0.52f), pal.Wood, null);
+            CreatePart(root, "HoopTop", PrimitiveType.Cylinder, new Vector3(0f, 0.7f, 0f), new Vector3(0.54f, 0.04f, 0.54f), pal.DarkIron, null);
+            CreatePart(root, "HoopBottom", PrimitiveType.Cylinder, new Vector3(0f, 0.16f, 0f), new Vector3(0.54f, 0.04f, 0.54f), pal.DarkIron, null);
+            CreateGroundShadow(root, 0.75f, pal);
+        }
+
+        private static void CreateWellCrane(Transform parent, string name, Vector3 pos, float yaw, Palette pal)
+        {
+            var root = new GameObject(name).transform;
+            root.SetParent(parent, false);
+            root.position = pos;
+            root.rotation = Quaternion.Euler(0f, yaw, 0f);
+
+            CreatePart(root, "Post_A", PrimitiveType.Cube, new Vector3(-0.55f, 0.95f, 0f), new Vector3(0.18f, 1.9f, 0.18f), pal.WoodDark, null);
+            CreatePart(root, "Post_B", PrimitiveType.Cube, new Vector3(0.85f, 0.95f, 0f), new Vector3(0.18f, 1.9f, 0.18f), pal.WoodDark, null);
+            CreatePart(root, "Beam", PrimitiveType.Cube, new Vector3(0.15f, 1.82f, 0f), new Vector3(2.1f, 0.16f, 0.2f), pal.Wood, null);
+            CreatePart(root, "Brace", PrimitiveType.Cube, new Vector3(-0.35f, 1.55f, 0f), new Vector3(0.75f, 0.1f, 0.14f), pal.WoodDark, Quaternion.Euler(0f, 0f, 32f));
+            CreatePart(root, "Rope", PrimitiveType.Cylinder, new Vector3(1.05f, 1.2f, 0f), new Vector3(0.03f, 0.6f, 0.03f), pal.DarkIron, null);
+            CreatePart(root, "Hook", PrimitiveType.Cube, new Vector3(1.05f, 0.58f, 0f), new Vector3(0.14f, 0.2f, 0.14f), pal.DarkIron, null);
+            CreatePart(root, "Winch", PrimitiveType.Cylinder, new Vector3(-0.2f, 1.0f, 0f), new Vector3(0.055f, 0.18f, 0.44f), pal.DarkIron, Quaternion.Euler(0f, 0f, 90f));
+            CreateGroundShadow(root, 1.9f, pal);
+        }
+
+        private static void CreateIronFence(Transform parent, string name, Vector3 pos, float yaw, Palette pal)
+        {
+            var root = new GameObject(name).transform;
+            root.SetParent(parent, false);
+            root.position = pos;
+            root.rotation = Quaternion.Euler(0f, yaw, 0f);
+
+            for (int i = -3; i <= 3; i++)
+            {
+                CreatePart(root, "Bar_" + i, PrimitiveType.Cube, new Vector3(i * 0.24f, 0.52f, 0f), new Vector3(0.045f, 1.04f, 0.045f), pal.DarkIron, null);
+                CreatePart(root, "Tip_" + i, PrimitiveType.Sphere, new Vector3(i * 0.24f, 1.08f, 0f), new Vector3(0.06f, 0.1f, 0.06f), pal.DarkIron, null);
+            }
+            CreatePart(root, "RailTop", PrimitiveType.Cube, new Vector3(0f, 0.9f, 0f), new Vector3(1.7f, 0.05f, 0.05f), pal.DarkIron, null);
+            CreatePart(root, "RailBottom", PrimitiveType.Cube, new Vector3(0f, 0.2f, 0f), new Vector3(1.7f, 0.05f, 0.05f), pal.DarkIron, null);
+        }
+
+        private static void CreateRubble(Transform parent, string name, Vector3 pos, Palette pal)
+        {
+            var root = new GameObject(name).transform;
+            root.SetParent(parent, false);
+            root.position = pos;
+            var seed = Mathf.Abs(pos.x * 31f + pos.z * 17f);
+
+            for (int i = 0; i < 5; i++)
+            {
+                float a = (i * 2.4f + seed) % 6.28f;
+                float r = 0.12f + (i % 3) * 0.16f;
+                var offset = new Vector3(Mathf.Cos(a) * r, 0.06f + (i % 2) * 0.05f, Mathf.Sin(a) * r);
+                float s = 0.14f + (i % 3) * 0.06f;
+                CreatePart(root, "Rock_" + i, PrimitiveType.Cube, offset, new Vector3(s, s * 0.7f, s * 0.9f), pal.WallTop,
+                    Quaternion.Euler(i * 23f, i * 41f, i * 17f));
+            }
+            CreateGroundShadow(root, 0.7f, pal);
+        }
+
+        private static void CreateCrate(Transform parent, string name, Vector3 pos, Palette pal)
+        {
+            var root = new GameObject(name).transform;
+            root.SetParent(parent, false);
+            root.position = pos;
+            root.rotation = Quaternion.Euler(0f, 18f, 0f);
+            CreatePart(root, "Box", PrimitiveType.Cube, new Vector3(0f, 0.34f, 0f), new Vector3(0.68f, 0.68f, 0.68f), pal.Wood, null);
+            CreatePart(root, "BraceA", PrimitiveType.Cube, new Vector3(0f, 0.34f, -0.35f), new Vector3(0.72f, 0.08f, 0.05f), pal.WoodDark, Quaternion.Euler(0f, 0f, 42f));
+            CreatePart(root, "BraceB", PrimitiveType.Cube, new Vector3(0f, 0.34f, 0.35f), new Vector3(0.72f, 0.08f, 0.05f), pal.WoodDark, Quaternion.Euler(0f, 0f, -42f));
+            CreateGroundShadow(root, 0.9f, pal);
+        }
+
+        private static void CreatePillar(Transform parent, string name, Vector3 pos, Palette pal)
+        {
+            var root = new GameObject(name).transform;
+            root.SetParent(parent, false);
+            root.position = pos;
+            CreatePart(root, "Body", PrimitiveType.Cylinder, new Vector3(0f, 0.95f, 0f), new Vector3(0.8f, 0.95f, 0.8f), GetOrCreate("BlackPillarMat", LitShader, new Color(0.10f, 0.105f, 0.13f)), null);
+            CreatePart(root, "Top", PrimitiveType.Cylinder, new Vector3(0f, 1.92f, 0f), new Vector3(0.83f, 0.03f, 0.83f), GetOrCreate("BlackPillarMat", LitShader, new Color(0.10f, 0.105f, 0.13f)), null);
+            CreateGroundShadow(root, 1.5f, pal);
+        }
+
+        private static void CreateAcidPuddle(Transform parent, string name, Vector3 pos, Vector3 scale, Palette pal)
+        {
+            var go = CreateQuadDecal(parent, name, pos, scale, pal.AcidMat);
+            var col = go.AddComponent<SphereCollider>();
+            col.isTrigger = true;
+            col.radius = 0.5f;
+            col.center = new Vector3(0f, 0.2f, 0f);
+            go.AddComponent<AcidPuddle>();
+        }
+
+        // ------------------------------------------------------------------ player
+
+        private class DespertarRig
+        {
+            public GameObject circle;
+            public Light light;
+        }
+
+        private static DespertarRig BuildDespertar(Palette pal)
+        {
+            var go = GameObject.CreatePrimitive(PrimitiveType.Quad);
+            go.name = "DespertarMagicCircle";
+            Object.DestroyImmediate(go.GetComponent<Collider>());
+            go.transform.rotation = Quaternion.Euler(90f, 0f, 0f);
+            go.transform.localScale = new Vector3(6.4f, 6.4f, 1f);
+            var mat = CreateTransparentMat("DespertarCircleMat", TexDir + "/DespertarCircle.png", new Color(0.4f, 0.95f, 1f, 0.95f), true);
+            go.GetComponent<Renderer>().sharedMaterial = mat;
+            go.SetActive(false);
+
+            var lightGo = new GameObject("DespertarPointLight");
+            var light = lightGo.AddComponent<Light>();
+            light.type = LightType.Point;
+            light.color = new Color(0.25f, 0.88f, 1f);
+            light.range = 8f;
+            light.intensity = 4f;
+            light.enabled = false;
+
+            return new DespertarRig { circle = go, light = light };
+        }
+
+        private static GameObject BuildPlayer(Palette pal, ArkonHUD hud, GameObject despertarCircle, Light despertarLight)
         {
             var root = new GameObject("Player");
             var cc = root.AddComponent<CharacterController>();
             cc.center = new Vector3(0f, 0.9f, 0f);
-            cc.radius = 0.38f;
+            cc.radius = 0.36f;
             cc.height = 1.8f;
 
-            var visual = new GameObject("Visual");
-            visual.transform.SetParent(root.transform, false);
+            var visual = new GameObject("Visual").transform;
+            visual.SetParent(root.transform, false);
 
-            if (!TryInstantiateCharInicial(visual.transform))
-            {
-                Material coatMat = CreateColorMat("PlayerCoatMat", toon, new Color(0.45f, 0.42f, 0.39f), 0.024f);
-                Material capeMat = CreateColorMat("PlayerCapeMat", toon, new Color(0.35f, 0.32f, 0.29f), 0.024f);
-                Material hatMat = CreateColorMat("PlayerHatMat", toon, new Color(0.24f, 0.22f, 0.20f), 0.022f);
-                Material shaftMat = CreateColorMat("HalberdShaftMat", toon, new Color(0.25f, 0.27f, 0.32f), 0.015f);
-                Material bladeMat = CreateColorMat("HalberdBladeMat", toon, new Color(0.84f, 0.88f, 0.94f), 0.015f);
+            BuildHunterFallback(visual, pal);
 
-                // Fallback caso CharInicial.glb ainda esteja sendo importado pelo glTFast
-                CreatePart(visual.transform, "Coat", PrimitiveType.Cylinder, new Vector3(0f, 0.65f, 0f), new Vector3(0.56f, 0.65f, 0.56f), coatMat);
-                CreatePart(visual.transform, "Cape", PrimitiveType.Sphere, new Vector3(0f, 1.25f, 0f), new Vector3(0.62f, 0.38f, 0.52f), capeMat);
-                CreatePart(visual.transform, "Head", PrimitiveType.Sphere, new Vector3(0f, 1.62f, 0f), new Vector3(0.34f, 0.34f, 0.34f), hatMat);
-                CreatePart(visual.transform, "HatBrim", PrimitiveType.Cylinder, new Vector3(0f, 1.72f, 0f), new Vector3(0.58f, 0.04f, 0.58f), hatMat);
-                CreatePart(visual.transform, "HatTop", PrimitiveType.Cube, new Vector3(0f, 1.86f, 0f), new Vector3(0.28f, 0.22f, 0.28f), hatMat);
-                CreatePart(visual.transform, "HalberdShaft", PrimitiveType.Cylinder, new Vector3(0.28f, 1.05f, 0.55f), new Vector3(0.06f, 1.05f, 0.06f), shaftMat, Quaternion.Euler(90f, 0f, 0f));
-                CreatePart(visual.transform, "HalberdTip", PrimitiveType.Cube, new Vector3(0.28f, 1.05f, 1.68f), new Vector3(0.12f, 0.06f, 0.36f), bladeMat);
-            }
+            CreateGroundShadow(visual, 0.9f, pal);
 
             var playerComp = root.AddComponent<ArkonPlayer>();
-            playerComp.visualRoot = visual.transform;
+            playerComp.visualRoot = visual;
             playerComp.hud = hud;
 
             var combat = root.AddComponent<PlayerCombat>();
-            combat.despertarCircleObj = despertarObj;
+            combat.despertarCircleObj = despertarCircle;
             combat.despertarLight = despertarLight;
-            combat.lanceMaterial = lanceMat;
-            combat.slashMaterial = slashMat;
+            combat.lanceMaterial = pal.Lance;
+            combat.slashMaterial = pal.Slash;
             combat.hud = hud;
 
+            root.transform.position = new Vector3(1.6f, 0f, -1.2f);
             return root;
         }
 
-        private static bool TryInstantiateCharInicial(Transform visual)
+        private static void BuildHunterFallback(Transform visual, Palette pal)
         {
+            var coat = GetOrCreate("PlayerCoatMat", LitShader, new Color(0.58f, 0.56f, 0.5f));
+            var cape = GetOrCreate("PlayerCapeMat", LitShader, new Color(0.4f, 0.38f, 0.35f));
+            var hat = GetOrCreate("PlayerHatMat", LitShader, new Color(0.16f, 0.15f, 0.15f));
+            var skin = GetOrCreate("PlayerSkinMat", LitShader, new Color(0.56f, 0.48f, 0.41f));
+            var shaft = GetOrCreate("HalberdShaftMat", LitShader, new Color(0.30f, 0.27f, 0.23f));
+            var blade = GetOrCreate("HalberdBladeMat", LitShader, new Color(0.82f, 0.85f, 0.9f));
+
+            CreatePart(visual, "LegL", PrimitiveType.Capsule, new Vector3(-0.13f, 0.33f, 0f), new Vector3(0.14f, 0.3f, 0.14f), cape, null);
+            CreatePart(visual, "LegR", PrimitiveType.Capsule, new Vector3(0.13f, 0.33f, 0f), new Vector3(0.14f, 0.3f, 0.14f), cape, null);
+            CreatePart(visual, "CoatLower", PrimitiveType.Cylinder, new Vector3(0f, 0.52f, 0f), new Vector3(0.46f, 0.3f, 0.42f), coat, null);
+            CreatePart(visual, "Coat", PrimitiveType.Cylinder, new Vector3(0f, 0.92f, 0f), new Vector3(0.38f, 0.28f, 0.34f), coat, null);
+            CreatePart(visual, "Cape", PrimitiveType.Sphere, new Vector3(0f, 1.02f, -0.14f), new Vector3(0.5f, 0.44f, 0.32f), cape, null);
+            CreatePart(visual, "Shoulders", PrimitiveType.Sphere, new Vector3(0f, 1.19f, 0f), new Vector3(0.44f, 0.18f, 0.3f), coat, null);
+            CreatePart(visual, "Head", PrimitiveType.Sphere, new Vector3(0f, 1.42f, 0.02f), new Vector3(0.24f, 0.26f, 0.24f), skin, null);
+            CreatePart(visual, "HatBrim", PrimitiveType.Cylinder, new Vector3(0f, 1.55f, 0f), new Vector3(0.62f, 0.018f, 0.62f), hat, null);
+            CreatePart(visual, "HatCrown", PrimitiveType.Cylinder, new Vector3(0f, 1.66f, 0f), new Vector3(0.28f, 0.1f, 0.28f), hat, null);
+            CreatePart(visual, "ArmR", PrimitiveType.Capsule, new Vector3(0.3f, 1.02f, 0.1f), new Vector3(0.11f, 0.26f, 0.11f), coat, Quaternion.Euler(38f, 0f, -12f));
+            CreatePart(visual, "ArmL", PrimitiveType.Capsule, new Vector3(-0.3f, 1.02f, 0.1f), new Vector3(0.11f, 0.26f, 0.11f), coat, Quaternion.Euler(38f, 0f, 12f));
+            CreatePart(visual, "HalberdShaft", PrimitiveType.Cylinder, new Vector3(0.34f, 1.0f, 0.42f), new Vector3(0.04f, 1.05f, 0.04f), shaft, Quaternion.Euler(72f, 0f, 0f));
+            CreatePart(visual, "HalberdBlade", PrimitiveType.Cube, new Vector3(0.34f, 1.05f, 1.42f), new Vector3(0.1f, 0.05f, 0.42f), blade, Quaternion.Euler(-12f, 0f, 0f));
+            CreatePart(visual, "HalberdGuard", PrimitiveType.Cube, new Vector3(0.34f, 1.05f, 1.18f), new Vector3(0.22f, 0.05f, 0.07f), blade, null);
+        }
+
+        private static bool TryInstantiateCharInicial(Transform visual)        {
             var glbPrefab = AssetDatabase.LoadAssetAtPath<GameObject>(PlayerModelPath);
             if (glbPrefab == null || glbPrefab.GetComponentsInChildren<Renderer>(true).Length == 0)
             {
                 AssetDatabase.ImportAsset(PlayerModelPath, ImportAssetOptions.ForceUpdate);
                 glbPrefab = AssetDatabase.LoadAssetAtPath<GameObject>(PlayerModelPath);
             }
-
             if (glbPrefab == null) return false;
 
             var model = (GameObject)PrefabUtility.InstantiatePrefab(glbPrefab, visual);
@@ -236,7 +580,6 @@ namespace Arkon.Editor
             model.transform.localPosition = Vector3.zero;
             model.transform.localRotation = Quaternion.identity;
 
-            // Normaliza altura para ~1.85m e apoia os pés em y = 0 relativo ao visual
             var renderers = model.GetComponentsInChildren<Renderer>();
             if (renderers.Length > 0)
             {
@@ -246,111 +589,248 @@ namespace Arkon.Editor
                 {
                     float scaleFactor = 1.85f / b.size.y;
                     model.transform.localScale = Vector3.one * scaleFactor;
-                    // Recalcula após escalar para encostar no chão
                     Bounds b2 = renderers[0].bounds;
                     for (int i = 1; i < renderers.Length; i++) b2.Encapsulate(renderers[i].bounds);
                     model.transform.position += new Vector3(0f, visual.position.y - b2.min.y, 0f);
                 }
-            }
 
+                ApplyUrpMaterialToModel(renderers);
+            }
             return true;
         }
 
-        private static GameObject BuildEnemy(EnemyKind kind, Vector3 pos, Shader toon)
+        // glTFast imports can leave a shader that URP cannot render (magenta); rebuild it on URP/Lit
+        private static void ApplyUrpMaterialToModel(Renderer[] renderers)
+        {
+            Texture2D albedo = null;
+            foreach (var r in renderers)
+            {
+                foreach (var m in r.sharedMaterials)
+                {
+                    if (m == null) continue;
+                    var t = m.mainTexture as Texture2D;
+                    if (t != null) { albedo = t; break; }
+                    if (m.HasProperty("_BaseMap")) { var bt = m.GetTexture("_BaseMap") as Texture2D; if (bt != null) { albedo = bt; break; } }
+                }
+                if (albedo != null) break;
+            }
+
+            var path = MatDir + "/CharInicialMat.mat";
+            var mat = AssetDatabase.LoadAssetAtPath<Material>(path);
+            if (mat == null)
+            {
+                mat = new Material(LitShader);
+                AssetDatabase.CreateAsset(mat, path);
+            }
+            mat.shader = LitShader;
+            if (albedo != null)
+            {
+                if (mat.HasProperty("_BaseMap")) mat.SetTexture("_BaseMap", albedo);
+                mat.mainTexture = albedo;
+            }
+            if (mat.HasProperty("_Smoothness")) mat.SetFloat("_Smoothness", 0.06f);
+            if (mat.HasProperty("_Metallic")) mat.SetFloat("_Metallic", 0f);
+            EditorUtility.SetDirty(mat);
+
+            foreach (var r in renderers)
+                r.sharedMaterial = mat;
+        }
+
+        // ----------------------------------------------------------------- enemies
+
+        private static void BuildEnemies(Palette pal)
+        {
+            BuildEnemy(EnemyKind.Ghoul, new Vector3(3.4f, 0f, 2.0f), pal);
+            BuildEnemy(EnemyKind.Ghoul, new Vector3(-3.2f, 0f, 2.6f), pal);
+            BuildEnemy(EnemyKind.Chimera, new Vector3(-4.6f, 0f, 3.6f), pal);
+            BuildEnemy(EnemyKind.Imp, new Vector3(5.6f, 0f, 0.8f), pal);
+        }
+
+        private static GameObject BuildEnemy(EnemyKind kind, Vector3 pos, Palette pal)
         {
             var root = new GameObject($"Enemy_{kind}");
             root.transform.position = pos;
 
             var cc = root.AddComponent<CharacterController>();
             cc.center = new Vector3(0f, 0.8f, 0f);
-            cc.radius = kind == EnemyKind.Chimera ? 0.52f : 0.38f;
+            cc.radius = kind == EnemyKind.Chimera ? 0.5f : 0.36f;
             cc.height = 1.6f;
 
-            var visual = new GameObject("Visual");
-            visual.transform.SetParent(root.transform, false);
+            var visual = new GameObject("Visual").transform;
+            visual.SetParent(root.transform, false);
 
             var ai = root.AddComponent<EnemyAI>();
             ai.kind = kind;
-            ai.visualRoot = visual.transform;
+            ai.visualRoot = visual;
 
             if (kind == EnemyKind.Ghoul)
             {
-                ai.maxHp = 60f; ai.hp = 60f; ai.moveSpeed = 2.65f; ai.damage = 12f; ai.aggroRange = 5.5f;
-                Material skin = CreateColorMat("GhoulSkinMat", toon, new Color(0.79f, 0.78f, 0.74f), 0.024f);
-                Material cloth = CreateColorMat("GhoulClothMat", toon, new Color(0.22f, 0.20f, 0.19f), 0.02f);
-
-                CreatePart(visual.transform, "Loincloth", PrimitiveType.Cylinder, new Vector3(0f, 0.38f, 0f), new Vector3(0.42f, 0.2f, 0.42f), cloth);
-                CreatePart(visual.transform, "Torso", PrimitiveType.Capsule, new Vector3(0f, 0.78f, 0.08f), new Vector3(0.42f, 0.38f, 0.36f), skin, Quaternion.Euler(24f, 0f, 0f));
-                CreatePart(visual.transform, "Head", PrimitiveType.Sphere, new Vector3(0f, 1.18f, 0.24f), new Vector3(0.32f, 0.32f, 0.32f), skin);
-                CreatePart(visual.transform, "ArmL", PrimitiveType.Capsule, new Vector3(-0.28f, 0.75f, 0.25f), new Vector3(0.14f, 0.34f, 0.14f), skin, Quaternion.Euler(55f, 0f, 0f));
-                CreatePart(visual.transform, "ArmR", PrimitiveType.Capsule, new Vector3(0.28f, 0.75f, 0.25f), new Vector3(0.14f, 0.34f, 0.14f), skin, Quaternion.Euler(55f, 0f, 0f));
+                ai.maxHp = 60f; ai.hp = 60f; ai.moveSpeed = 2.65f; ai.damage = 12f; ai.aggroRange = 3.4f;
+                CreatePart(visual, "LegL", PrimitiveType.Capsule, new Vector3(-0.14f, 0.32f, 0f), new Vector3(0.13f, 0.32f, 0.13f), pal.GhoulSkin, null);
+                CreatePart(visual, "LegR", PrimitiveType.Capsule, new Vector3(0.14f, 0.32f, 0f), new Vector3(0.13f, 0.32f, 0.13f), pal.GhoulSkin, null);
+                CreatePart(visual, "Loincloth", PrimitiveType.Cylinder, new Vector3(0f, 0.6f, 0f), new Vector3(0.36f, 0.14f, 0.36f), pal.GhoulCloth, null);
+                CreatePart(visual, "Torso", PrimitiveType.Capsule, new Vector3(0f, 0.98f, 0.06f), new Vector3(0.4f, 0.34f, 0.3f), pal.GhoulSkin, Quaternion.Euler(26f, 0f, 0f));
+                CreatePart(visual, "Head", PrimitiveType.Sphere, new Vector3(0f, 1.3f, 0.26f), new Vector3(0.26f, 0.28f, 0.26f), pal.GhoulSkin, null);
+                CreatePart(visual, "ArmL", PrimitiveType.Capsule, new Vector3(-0.26f, 0.92f, 0.26f), new Vector3(0.11f, 0.34f, 0.11f), pal.GhoulSkin, Quaternion.Euler(62f, 0f, 6f));
+                CreatePart(visual, "ArmR", PrimitiveType.Capsule, new Vector3(0.26f, 0.92f, 0.26f), new Vector3(0.11f, 0.34f, 0.11f), pal.GhoulSkin, Quaternion.Euler(62f, 0f, -6f));
             }
             else if (kind == EnemyKind.Chimera)
             {
-                ai.maxHp = 220f; ai.hp = 220f; ai.moveSpeed = 2.2f; ai.damage = 12f; ai.aggroRange = 4.6f;
-                Material body = CreateColorMat("ChimeraBodyMat", toon, new Color(0.78f, 0.70f, 0.60f), 0.024f);
-                Material tail = CreateColorMat("ChimeraRedTailMat", toon, new Color(0.79f, 0.22f, 0.22f), 0.024f);
+                ai.maxHp = 220f; ai.hp = 220f; ai.moveSpeed = 2.2f; ai.damage = 12f; ai.aggroRange = 3.6f;
+                CreatePart(visual, "Body", PrimitiveType.Capsule, new Vector3(0f, 0.6f, 0f), new Vector3(0.62f, 0.5f, 0.56f), pal.ChimeraBody, Quaternion.Euler(84f, 0f, 0f));
+                CreatePart(visual, "Chest", PrimitiveType.Sphere, new Vector3(0f, 0.72f, 0.42f), new Vector3(0.5f, 0.46f, 0.5f), pal.ChimeraBody, null);
+                CreatePart(visual, "Jaw", PrimitiveType.Cube, new Vector3(0f, 0.62f, 0.72f), new Vector3(0.34f, 0.16f, 0.26f), pal.ChimeraBody, Quaternion.Euler(14f, 0f, 0f));
+                CreatePart(visual, "LegL", PrimitiveType.Capsule, new Vector3(-0.42f, 0.28f, 0.1f), new Vector3(0.14f, 0.3f, 0.14f), pal.ChimeraBody, Quaternion.Euler(0f, 0f, 14f));
+                CreatePart(visual, "LegR", PrimitiveType.Capsule, new Vector3(0.42f, 0.28f, 0.1f), new Vector3(0.14f, 0.3f, 0.14f), pal.ChimeraBody, Quaternion.Euler(0f, 0f, -14f));
 
-                CreatePart(visual.transform, "Body", PrimitiveType.Capsule, new Vector3(0f, 0.68f, 0f), new Vector3(0.68f, 0.58f, 0.62f), body, Quaternion.Euler(80f, 0f, 0f));
-                CreatePart(visual.transform, "Head", PrimitiveType.Sphere, new Vector3(0f, 0.95f, 0.56f), new Vector3(0.44f, 0.40f, 0.44f), body);
-                // Cauda vermelha curvada característica (00:00 - 00:04)
-                CreatePart(visual.transform, "Tail1", PrimitiveType.Capsule, new Vector3(0f, 1.15f, -0.45f), new Vector3(0.22f, 0.42f, 0.22f), tail, Quaternion.Euler(-25f, 0f, 0f));
-                CreatePart(visual.transform, "Tail2", PrimitiveType.Capsule, new Vector3(0f, 1.62f, -0.32f), new Vector3(0.20f, 0.40f, 0.20f), tail, Quaternion.Euler(28f, 0f, 0f));
-                CreatePart(visual.transform, "TailTip", PrimitiveType.Sphere, new Vector3(0f, 1.92f, 0.02f), new Vector3(0.22f, 0.22f, 0.26f), tail);
+                // curved red neck/tail rising behind the body, the video's signature silhouette
+                CreatePart(visual, "Tail1", PrimitiveType.Capsule, new Vector3(0f, 0.95f, -0.42f), new Vector3(0.16f, 0.34f, 0.16f), pal.ChimeraTail, Quaternion.Euler(-28f, 0f, 0f));
+                CreatePart(visual, "Tail2", PrimitiveType.Capsule, new Vector3(0f, 1.42f, -0.62f), new Vector3(0.15f, 0.34f, 0.15f), pal.ChimeraTail, Quaternion.Euler(18f, 0f, 0f));
+                CreatePart(visual, "Tail3", PrimitiveType.Capsule, new Vector3(0f, 1.78f, -0.36f), new Vector3(0.14f, 0.3f, 0.14f), pal.ChimeraTail, Quaternion.Euler(62f, 0f, 0f));
+                CreatePart(visual, "TailTip", PrimitiveType.Sphere, new Vector3(0f, 1.86f, 0.0f), new Vector3(0.19f, 0.17f, 0.24f), pal.ChimeraTail, null);
             }
             else
             {
-                ai.maxHp = 85f; ai.hp = 85f; ai.moveSpeed = 2.4f; ai.damage = 10f; ai.aggroRange = 6.2f;
-                Material body = CreateColorMat("ImpBodyMat", toon, new Color(0.84f, 0.16f, 0.16f), 0.024f);
-                Material horn = CreateColorMat("ImpHornMat", toon, new Color(0.96f, 0.50f, 0.05f), 0.02f);
-
-                CreatePart(visual.transform, "Body", PrimitiveType.Capsule, new Vector3(0f, 0.72f, 0f), new Vector3(0.45f, 0.48f, 0.45f), body);
-                CreatePart(visual.transform, "HornL", PrimitiveType.Cube, new Vector3(-0.16f, 1.32f, 0f), new Vector3(0.10f, 0.30f, 0.10f), horn, Quaternion.Euler(0f, 0f, 20f));
-                CreatePart(visual.transform, "HornR", PrimitiveType.Cube, new Vector3(0.16f, 1.32f, 0f), new Vector3(0.10f, 0.30f, 0.10f), horn, Quaternion.Euler(0f, 0f, -20f));
+                ai.maxHp = 85f; ai.hp = 85f; ai.moveSpeed = 2.4f; ai.damage = 10f; ai.aggroRange = 3.8f;
+                CreatePart(visual, "Body", PrimitiveType.Capsule, new Vector3(0f, 0.68f, 0f), new Vector3(0.42f, 0.46f, 0.42f), pal.ImpBody, null);
+                CreatePart(visual, "Head", PrimitiveType.Sphere, new Vector3(0f, 1.2f, 0.06f), new Vector3(0.3f, 0.3f, 0.3f), pal.ImpBody, null);
+                CreatePart(visual, "HornL", PrimitiveType.Cube, new Vector3(-0.15f, 1.4f, 0f), new Vector3(0.09f, 0.26f, 0.09f), pal.ImpHorn, Quaternion.Euler(0f, 0f, 22f));
+                CreatePart(visual, "HornR", PrimitiveType.Cube, new Vector3(0.15f, 1.4f, 0f), new Vector3(0.09f, 0.26f, 0.09f), pal.ImpHorn, Quaternion.Euler(0f, 0f, -22f));
+                CreatePart(visual, "ClawL", PrimitiveType.Capsule, new Vector3(-0.34f, 0.66f, 0.1f), new Vector3(0.1f, 0.24f, 0.1f), pal.ImpBody, Quaternion.Euler(0f, 0f, 18f));
+                CreatePart(visual, "ClawR", PrimitiveType.Capsule, new Vector3(0.34f, 0.66f, 0.1f), new Vector3(0.1f, 0.24f, 0.1f), pal.ImpBody, Quaternion.Euler(0f, 0f, -18f));
             }
 
-            // Barra de vida vermelha acima da cabeça
-            var hpRoot = new GameObject("HPBarRoot");
-            hpRoot.transform.SetParent(root.transform, false);
-            hpRoot.transform.localPosition = new Vector3(0f, kind == EnemyKind.Chimera ? 2.35f : 1.85f, 0f);
+            CreateGroundShadow(visual, kind == EnemyKind.Chimera ? 1.5f : 0.85f, pal);
+
+            var hpRoot = new GameObject("HPBarRoot").transform;
+            hpRoot.SetParent(root.transform, false);
+            hpRoot.localPosition = new Vector3(0f, kind == EnemyKind.Chimera ? 2.35f : 1.85f, 0f);
+            hpRoot.localRotation = Quaternion.Euler(26.565f, 0f, 0f);
 
             var bg = GameObject.CreatePrimitive(PrimitiveType.Quad);
             Object.DestroyImmediate(bg.GetComponent<Collider>());
-            bg.transform.SetParent(hpRoot.transform, false);
-            bg.transform.localScale = new Vector3(1.1f, 0.14f, 1f);
-            bg.GetComponent<Renderer>().sharedMaterial = CreateEmissiveMat("HPBarBgMat", new Color(0.1f, 0.1f, 0.12f), Color.black);
+            bg.transform.SetParent(hpRoot, false);
+            bg.transform.localScale = new Vector3(1.05f, 0.13f, 1f);
+            bg.GetComponent<Renderer>().sharedMaterial = GetOrCreate("HPBarBgMat", UnlitShader, new Color(0.05f, 0.05f, 0.06f, 1f));
 
             var fill = GameObject.CreatePrimitive(PrimitiveType.Quad);
             Object.DestroyImmediate(fill.GetComponent<Collider>());
-            fill.transform.SetParent(hpRoot.transform, false);
-            fill.transform.localPosition = new Vector3(0f, 0f, -0.01f);
-            fill.transform.localScale = new Vector3(1.0f, 0.10f, 1f);
-            fill.GetComponent<Renderer>().sharedMaterial = CreateEmissiveMat("HPBarFillMat", new Color(0.88f, 0.25f, 0.25f), new Color(0.88f, 0.25f, 0.25f) * 0.4f);
+            fill.transform.SetParent(hpRoot, false);
+            fill.transform.localPosition = new Vector3(0f, 0f, -0.012f);
+            fill.transform.localScale = new Vector3(1f, 0.085f, 1f);
+            fill.GetComponent<Renderer>().sharedMaterial = GetOrCreate("HPBarFillMat", UnlitShader, new Color(0.85f, 0.16f, 0.16f, 1f));
 
-            ai.hpBarRoot = hpRoot;
+            ai.hpBarRoot = hpRoot.gameObject;
             ai.hpBarFill = fill.transform;
+            hpRoot.gameObject.SetActive(false);
 
-            // Ícone "!" vermelho
             var alertGo = new GameObject("AlertIcon");
             alertGo.transform.SetParent(root.transform, false);
-            alertGo.transform.localPosition = new Vector3(0f, 2.2f, 0f);
+            alertGo.transform.localPosition = new Vector3(0f, 2.25f, 0f);
             var tm = alertGo.AddComponent<TextMesh>();
             tm.text = "!";
             tm.fontSize = 48;
-            tm.characterSize = 0.12f;
+            tm.characterSize = 0.11f;
             tm.anchor = TextAnchor.MiddleCenter;
             tm.fontStyle = FontStyle.Bold;
             tm.color = new Color(1f, 0.22f, 0.22f);
             ai.alertIcon = alertGo;
+            alertGo.SetActive(false);
 
             return root;
         }
+
+        // ------------------------------------------------------------------ camera
+
+        private static void BuildCamera(Transform target)
+        {
+            var camGo = new GameObject("Main Camera");
+            camGo.tag = "MainCamera";
+            var cam = camGo.AddComponent<Camera>();
+            cam.orthographic = true;
+            cam.orthographicSize = 5.2f;
+            cam.nearClipPlane = 0.1f;
+            cam.farClipPlane = 90f;
+            cam.backgroundColor = new Color(0.018f, 0.022f, 0.032f);
+            cam.clearFlags = CameraClearFlags.SolidColor;
+            cam.allowHDR = true;
+
+            // true 2:1 dimetric framing, fixed like the reference
+            camGo.transform.rotation = Quaternion.Euler(26.565f, 45f, 0f);
+            var iso = camGo.AddComponent<IsometricCamera>();
+            iso.target = target;
+            iso.offset = new Vector3(-11f, 7.78f, -11f);
+            iso.smoothSpeed = 6f;
+            iso.focusOffset = new Vector3(-0.85f, 0f, 0.85f);
+            iso.minOrthoSize = 4.2f;
+            iso.maxOrthoSize = 6.4f;
+            iso.clampToBounds = true;
+            iso.minBounds = new Vector2(-0.5f, -0.5f);
+            iso.maxBounds = new Vector2(0.5f, 0.5f);
+            camGo.transform.position = target.position + iso.focusOffset + iso.offset;
+
+            var data = camGo.GetComponent<UniversalAdditionalCameraData>();
+            if (data == null) data = camGo.AddComponent<UniversalAdditionalCameraData>();
+            data.renderPostProcessing = true;
+        }
+
+        private static void BuildPostProcessing()
+        {
+            const string path = "Assets/Settings/ArkonPost.asset";
+            if (AssetDatabase.LoadAssetAtPath<VolumeProfile>(path) != null)
+                AssetDatabase.DeleteAsset(path);
+
+            var profile = ScriptableObject.CreateInstance<VolumeProfile>();
+            AssetDatabase.CreateAsset(profile, path);
+
+            var bloom = profile.Add<Bloom>(true);
+            bloom.intensity.Override(0.62f);
+            bloom.threshold.Override(1.1f);
+            bloom.scatter.Override(0.7f);
+            bloom.tint.Override(new Color(1f, 0.86f, 0.7f));
+
+            var vignette = profile.Add<Vignette>(true);
+            vignette.intensity.Override(0.5f);
+            vignette.smoothness.Override(0.6f);
+            vignette.color.Override(new Color(0.02f, 0.025f, 0.05f));
+
+            var ca = profile.Add<ColorAdjustments>(true);
+            ca.postExposure.Override(0.42f);
+            ca.contrast.Override(18f);
+            ca.saturation.Override(10f);
+            ca.colorFilter.Override(new Color(1f, 0.98f, 0.94f));
+
+            var smh = profile.Add<ShadowsMidtonesHighlights>(true);
+            smh.shadows.Override(new Color(0.42f, 0.52f, 0.9f, 0.5f));
+            smh.highlights.Override(new Color(1f, 0.9f, 0.72f, 0.22f));
+
+            var tone = profile.Add<Tonemapping>(true);
+            tone.mode.Override(TonemappingMode.ACES);
+
+            foreach (var component in profile.components)
+            {
+                component.hideFlags = HideFlags.HideInHierarchy;
+                AssetDatabase.AddObjectToAsset(component, profile);
+            }
+
+            EditorUtility.SetDirty(profile);
+            AssetDatabase.SaveAssets();
+
+            var volGo = new GameObject("PostFX");
+            var volume = volGo.AddComponent<Volume>();
+            volume.isGlobal = true;
+            volume.sharedProfile = profile;
+        }
+
+        // --------------------------------------------------------------------- HUD
 
         private static ArkonHUD BuildHUD()
         {
             var hudGo = new GameObject("ArkonHUD");
             return hudGo.AddComponent<ArkonHUD>();
         }
+
+        // ----------------------------------------------------------------- helpers
 
         private static void SetupURPAsset()
         {
@@ -371,138 +851,453 @@ namespace Arkon.Editor
                 AssetDatabase.CreateAsset(urpAsset, pipelinePath);
             }
 
+            try
+            {
+                urpAsset.supportsHDR = true;
+                urpAsset.shadowDistance = 34f;
+            }
+            catch { /* property set can be unavailable on some URP versions */ }
+
+            // additional-light shadows and soft shadows are serialized-only in some URP versions
+            var urpSo = new SerializedObject(urpAsset);
+            SetBool(urpSo, "m_AdditionalLightShadowsSupported", true);
+            SetBool(urpSo, "m_SoftShadowsSupported", true);
+            SetBool(urpSo, "m_MainLightShadowsSupported", true);
+            urpSo.ApplyModifiedPropertiesWithoutUndo();
+
             GraphicsSettings.defaultRenderPipeline = urpAsset;
             QualitySettings.renderPipeline = urpAsset;
             AssetDatabase.SaveAssets();
         }
 
-        private static GameObject CreateDespertarCircleObj()
+        private static void BakeTextures()
         {
-            var go = GameObject.CreatePrimitive(PrimitiveType.Quad);
-            go.name = "DespertarMagicCircle";
-            Object.DestroyImmediate(go.GetComponent<Collider>());
-            go.transform.rotation = Quaternion.Euler(90f, 0f, 0f);
-            go.transform.localScale = new Vector3(6.2f, 6.2f, 1f);
-
-            var mat = CreateURPTransparentMat("DespertarCircleMat", $"{TexDir}/DespertarCircle.png", new Color(0.35f, 0.90f, 1f, 0.95f), true);
-            go.GetComponent<Renderer>().sharedMaterial = mat;
-            go.SetActive(false);
-            return go;
+            WritePng(BakeFlagstones(1024, new Color(0.22f, 0.245f, 0.30f), new Color(0.30f, 0.325f, 0.38f), 128, 11), TexDir + "/Gen/slate_floor.png");
+            WritePng(BakeFlagstones(1024, new Color(0.52f, 0.455f, 0.36f), new Color(0.62f, 0.55f, 0.44f), 128, 27), TexDir + "/Gen/sand_floor.png");
+            WritePng(BakeBricks(1024, 512, new Color(0.66f, 0.58f, 0.45f), 5), TexDir + "/Gen/brick_warm.png");
+            WritePng(BakeBricks(1024, 512, new Color(0.55f, 0.51f, 0.45f), 9), TexDir + "/Gen/brick_cool.png");
+            WritePng(BakeSlabTop(512), TexDir + "/Gen/wall_top.png");
+            WritePng(BakeCurb(1024, 256), TexDir + "/Gen/curb.png");
+            WritePng(BakeRadial(256, 1.0f), TexDir + "/Gen/halo.png");
+            WritePng(BakeRadial(256, 1.6f), TexDir + "/Gen/shadow.png");
+            WritePng(BakeSigil(512), TexDir + "/Gen/sigil.png");
+            WritePng(BakeGrate(256), TexDir + "/Gen/grate.png");
+            WritePng(BakeAcid(512), TexDir + "/Gen/acid.png");
+            WritePng(BakeMagicCircle(512), TexDir + "/Gen/despertar.png");
+            WritePng(BakeSlash(256), TexDir + "/Gen/slash.png");
         }
 
-        private static void CreateWall(Transform parent, string name, Vector3 pos, Vector3 scale, Material mat)
+        // periodic value noise so every baked texture tiles seamlessly
+        private static float Hash(int x, int y, int seed)
         {
-            var go = GameObject.CreatePrimitive(PrimitiveType.Cube);
-            go.name = name;
-            go.transform.SetParent(parent, false);
-            go.transform.position = pos;
-            go.transform.localScale = scale;
-            go.GetComponent<Renderer>().sharedMaterial = mat;
+            int h = x * 374761393 + y * 668265263 + seed * 144665;
+            h = (h ^ (h >> 13)) * 1274126177;
+            return ((h ^ (h >> 16)) & 0x7fffffff) / (float)0x7fffffff;
         }
 
-        private static void CreatePillar(Transform parent, string name, Vector3 pos, Material mat)
+        private static float ValueNoise(float x, float y, int period, int seed)
         {
-            var go = GameObject.CreatePrimitive(PrimitiveType.Cylinder);
-            go.name = name;
-            go.transform.SetParent(parent, false);
-            go.transform.position = pos;
-            go.transform.localScale = new Vector3(1.1f, 0.95f, 1.1f);
-            go.GetComponent<Renderer>().sharedMaterial = mat;
+            int x0 = Mathf.FloorToInt(x), y0 = Mathf.FloorToInt(y);
+            float fx = x - x0, fy = y - y0;
+            fx = fx * fx * (3f - 2f * fx);
+            fy = fy * fy * (3f - 2f * fy);
+            int x1 = (x0 + 1) % period, y1 = (y0 + 1) % period;
+            x0 = ((x0 % period) + period) % period;
+            y0 = ((y0 % period) + period) % period;
+            float a = Hash(x0, y0, seed), b = Hash(x1, y0, seed);
+            float c = Hash(x0, y1, seed), d = Hash(x1, y1, seed);
+            return Mathf.Lerp(Mathf.Lerp(a, b, fx), Mathf.Lerp(c, d, fx), fy);
         }
 
-        private static void CreateStreetlamp(Transform parent, string name, Vector3 pos, Material ironMat, Material glowMat)
+        private static float Fbm(float u, float v, int basePeriod, int seed, int octaves = 4)
         {
-            var root = new GameObject(name);
-            root.transform.SetParent(parent, false);
-            root.transform.position = pos;
-
-            CreatePart(root.transform, "Post", PrimitiveType.Cylinder, new Vector3(0f, 1.15f, 0f), new Vector3(0.12f, 1.15f, 0.12f), ironMat);
-            CreatePart(root.transform, "Lantern", PrimitiveType.Cube, new Vector3(0f, 2.38f, 0f), new Vector3(0.30f, 0.36f, 0.30f), glowMat);
-            CreatePart(root.transform, "Cap", PrimitiveType.Cube, new Vector3(0f, 2.62f, 0f), new Vector3(0.38f, 0.10f, 0.38f), ironMat);
-
-            var lightGo = new GameObject("WarmLight");
-            lightGo.transform.SetParent(root.transform, false);
-            lightGo.transform.localPosition = new Vector3(0f, 2.2f, 0f);
-            var l = lightGo.AddComponent<Light>();
-            l.type = LightType.Point;
-            l.color = new Color(1f, 0.78f, 0.36f);
-            l.range = 6.8f;
-            l.intensity = 2.6f;
+            float sum = 0f, amp = 1f, norm = 0f;
+            int p = basePeriod;
+            for (int i = 0; i < octaves; i++)
+            {
+                sum += ValueNoise(u * p, v * p, p, seed + i * 31) * amp;
+                norm += amp;
+                amp *= 0.5f;
+                p *= 2;
+            }
+            return sum / norm;
         }
 
-        private static void CreateBrazier(Transform parent, string name, Vector3 pos, Material ironMat)
+        private static Texture2D BakeFlagstones(int size, Color baseCol, Color hiCol, int stonePx, int seed)
         {
-            var root = new GameObject(name);
-            root.transform.SetParent(parent, false);
-            root.transform.position = pos;
+            var tex = new Texture2D(size, size, TextureFormat.RGBA32, false);
+            var px = new Color[size * size];
+            int stones = size / stonePx;
 
-            CreatePart(root.transform, "Bowl", PrimitiveType.Cylinder, new Vector3(0f, 0.65f, 0f), new Vector3(0.75f, 0.16f, 0.75f), ironMat);
-            CreatePart(root.transform, "Stand", PrimitiveType.Cylinder, new Vector3(0f, 0.32f, 0f), new Vector3(0.24f, 0.32f, 0.24f), ironMat);
+            for (int y = 0; y < size; y++)
+            {
+                for (int x = 0; x < size; x++)
+                {
+                    int sx = x / stonePx, sy = y / stonePx;
+                    int lx = x % stonePx, ly = y % stonePx;
 
-            var psGo = new GameObject("FireParticles");
-            psGo.transform.SetParent(root.transform, false);
-            psGo.transform.localPosition = new Vector3(0f, 0.8f, 0f);
-            var ps = psGo.AddComponent<ParticleSystem>();
-            var main = ps.main;
-            main.startLifetime = 0.65f;
-            main.startSpeed = 1.4f;
-            main.startSize = 0.45f;
-            main.startColor = new Color(1f, 0.56f, 0.12f, 0.9f);
-            var shape = ps.shape;
-            shape.shapeType = ParticleSystemShapeType.Cone;
-            shape.radius = 0.22f;
-            shape.angle = 12f;
+                    float u = x / (float)size, v = y / (float)size;
+                    float grime = Fbm(u, v, 8, seed + 3);
+                    float fine = ValueNoise(x * 0.12f, y * 0.12f, 64, seed + 17);
 
-            var psRend = psGo.GetComponent<ParticleSystemRenderer>();
-            var fireMat = new Material(Shader.Find("Universal Render Pipeline/Particles/Unlit"));
-            fireMat.SetFloat("_Surface", 1f);
-            fireMat.SetFloat("_Blend", 2f); // Additive
-            fireMat.SetColor("_BaseColor", new Color(1f, 0.62f, 0.16f, 0.9f));
-            AssetDatabase.CreateAsset(fireMat, $"{MatDir}/FireParticleMat.mat");
-            psRend.sharedMaterial = fireMat;
+                    float stoneTint = Hash(sx, sy, seed) * 0.5f + Hash(sx, sy, seed + 5) * 0.5f;
+                    Color c = Color.Lerp(baseCol, hiCol, stoneTint * 0.75f + grime * 0.35f);
 
-            var lGo = new GameObject("FireLight");
-            lGo.transform.SetParent(root.transform, false);
-            lGo.transform.localPosition = new Vector3(0f, 1.3f, 0f);
-            var l = lGo.AddComponent<Light>();
-            l.type = LightType.Point;
-            l.color = new Color(1f, 0.58f, 0.16f);
-            l.range = 6.5f;
-            l.intensity = 2.8f;
-            var flicker = lGo.AddComponent<BrazierFlicker>();
-            flicker.targetLight = l;
+                    // mortar / grout
+                    int grout = 3;
+                    bool isGrout = lx < grout || ly < grout;
+                    if (isGrout)
+                    {
+                        c = Color.Lerp(c, new Color(0.055f, 0.06f, 0.08f), 0.82f);
+                    }
+                    else
+                    {
+                        // bevel: light along top-left edge, dark along bottom-right
+                        if (lx < grout + 3 || ly < grout + 3)
+                            c = Color.Lerp(c, hiCol * 1.22f, 0.5f);
+                        if (lx > stonePx - 4 || ly > stonePx - 4)
+                            c = Color.Lerp(c, c * 0.55f, 0.55f);
+
+                        // speckle and wear
+                        c *= 0.92f + fine * 0.2f;
+
+                        // cracks
+                        float crack = Mathf.Abs(Mathf.Sin((lx * 0.09f + ly * 0.17f + Hash(sx, sy, seed + 9) * 6f) * 3.14159f));
+                        if (crack < 0.045f && grime > 0.35f)
+                            c = Color.Lerp(c, new Color(0.05f, 0.055f, 0.07f), 0.55f);
+                    }
+
+                    c.a = 1f;
+                    px[y * size + x] = c;
+                }
+            }
+
+            tex.SetPixels(px);
+            tex.Apply();
+            tex.wrapMode = TextureWrapMode.Repeat;
+            return tex;
         }
 
-        private static void CreateAcidPuddle(Transform parent, string name, Vector3 pos, Vector3 scale)
+        private static Texture2D BakeBricks(int w, int h, Color baseCol, int seed)
         {
-            var go = CreateFloorDecal(parent, name, pos, scale, $"{TexDir}/AcidPuddle.png", true);
-            var col = go.AddComponent<BoxCollider>();
-            col.isTrigger = true;
-            col.size = new Vector3(0.85f, 0.8f, 0.85f);
-            go.AddComponent<AcidPuddle>();
+            var tex = new Texture2D(w, h, TextureFormat.RGBA32, false);
+            var px = new Color[w * h];
+            int rowH = 42;
+            int brickW = 128;
+
+            for (int y = 0; y < h; y++)
+            {
+                for (int x = 0; x < w; x++)
+                {
+                    int row = y / rowH;
+                    int offset = (row % 2) * (brickW / 2);
+                    int bx = ((x + offset) / brickW) % (w / brickW);
+                    int lx = (x + offset) % brickW;
+                    int ly = y % rowH;
+
+                    float grime = Fbm(x / (float)w, y / (float)h, 6, seed);
+                    float tint = Hash(bx, row, seed) * 0.6f + Hash(bx, row, seed + 11) * 0.4f;
+                    Color c = Color.Lerp(baseCol * 0.82f, baseCol * 1.18f, tint);
+                    c *= 0.88f + grime * 0.28f;
+
+                    bool mortar = lx < 4 || ly < 4;
+                    if (mortar) c = new Color(0.20f, 0.18f, 0.16f);
+
+                    if (lx < 8 && ly > 5) c = Color.Lerp(c, Color.white * 0.9f, 0.11f);
+                    if (ly < 9 && lx > 5) c = Color.Lerp(c, Color.white * 0.9f, 0.08f);
+                    if (ly > rowH - 7) c *= 0.86f;
+
+                    float chip = ValueNoise(x * 0.3f, y * 0.3f, 32, seed + 21);
+                    if (chip > 0.93f) c *= 0.75f;
+
+                    c.a = 1f;
+                    px[y * w + x] = c;
+                }
+            }
+
+            tex.SetPixels(px);
+            tex.Apply();
+            tex.wrapMode = TextureWrapMode.Repeat;
+            return tex;
         }
 
-        private static GameObject CreateFloorDecal(Transform parent, string name, Vector3 pos, Vector3 scale, string texPath, bool emissive)
+        private static Texture2D BakeSlabTop(int size)
         {
-            var go = GameObject.CreatePrimitive(PrimitiveType.Quad);
-            go.name = name;
-            Object.DestroyImmediate(go.GetComponent<Collider>());
-            go.transform.SetParent(parent, false);
-            go.transform.position = pos;
-            go.transform.rotation = Quaternion.Euler(90f, 0f, 0f);
-            go.transform.localScale = new Vector3(scale.x, scale.z, 1f);
+            var tex = new Texture2D(size, size, TextureFormat.RGBA32, false);
+            var px = new Color[size * size];
+            var baseCol = new Color(0.31f, 0.33f, 0.38f);
 
-            var mat = CreateURPTransparentMat($"{name}Mat", texPath, Color.white, false);
-            go.GetComponent<Renderer>().sharedMaterial = mat;
-            return go;
+            for (int y = 0; y < size; y++)
+            {
+                for (int x = 0; x < size; x++)
+                {
+                    float n = Fbm(x / (float)size, y / (float)size, 10, 5);
+                    float speck = ValueNoise(x * 0.5f, y * 0.5f, 32, 13);
+                    Color c = baseCol * (0.88f + n * 0.3f + speck * 0.08f);
+                    if (speck > 0.95f) c *= 0.7f;
+                    c.a = 1f;
+                    px[y * size + x] = c;
+                }
+            }
+
+            tex.SetPixels(px);
+            tex.Apply();
+            tex.wrapMode = TextureWrapMode.Repeat;
+            return tex;
         }
 
-        private static Material CreateURPTransparentMat(string name, string texPath, Color col, bool additive)
+        private static Texture2D BakeCurb(int w, int h)
         {
-            Shader s = Shader.Find("Universal Render Pipeline/Unlit");
-            if (s == null) s = Shader.Find("Unlit/Transparent");
-            var mat = new Material(s);
-            mat.SetFloat("_Surface", 1f); // Transparent
+            var tex = new Texture2D(w, h, TextureFormat.RGBA32, false);
+            var px = new Color[w * h];
+            var baseCol = new Color(0.34f, 0.36f, 0.42f);
+
+            for (int y = 0; y < h; y++)
+            {
+                for (int x = 0; x < w; x++)
+                {
+                    float n = Fbm(x / (float)w, y / (float)h, 16, 23);
+                    Color c = baseCol * (0.85f + n * 0.3f);
+
+                    // engraved band top and bottom
+                    if (y < 10 || y > h - 11) c *= 0.78f;
+                    if (y > 12 && y < 16) c *= 1.12f;
+
+                    // relief circles
+                    float cell = 128f;
+                    float cx = (x % cell) - cell * 0.5f;
+                    float cy = y - h * 0.5f;
+                    float r = Mathf.Sqrt(cx * cx + cy * cy);
+                    float ring = Mathf.Abs(r - 34f);
+                    if (ring < 6f) c = Color.Lerp(c, baseCol * 0.42f, 0.9f);
+                    if (r < 27f) c *= 0.94f;
+                    if (r < 24f && Mathf.Abs(cx) < 4f) c *= 0.8f;
+                    if (Mathf.Abs(cx) < 3f && y > 18 && y < h - 18) c *= 0.82f;
+
+                    c.a = 1f;
+                    px[y * w + x] = c;
+                }
+            }
+
+            tex.SetPixels(px);
+            tex.Apply();
+            tex.wrapMode = TextureWrapMode.Repeat;
+            return tex;
+        }
+
+        private static Texture2D BakeRadial(int size, float power)
+        {
+            var tex = new Texture2D(size, size, TextureFormat.RGBA32, false);
+            var px = new Color[size * size];
+            float half = size * 0.5f;
+            for (int y = 0; y < size; y++)
+            {
+                for (int x = 0; x < size; x++)
+                {
+                    float d = Mathf.Sqrt((x - half) * (x - half) + (y - half) * (y - half)) / half;
+                    float a = Mathf.Clamp01(1f - d);
+                    a = Mathf.Pow(a, power * 2.2f);
+                    px[y * size + x] = new Color(1f, 1f, 1f, a);
+                }
+            }
+            tex.SetPixels(px);
+            tex.Apply();
+            tex.wrapMode = TextureWrapMode.Clamp;
+            return tex;
+        }
+
+        private static Texture2D BakeSigil(int size)
+        {
+            var tex = new Texture2D(size, size, TextureFormat.RGBA32, false);
+            var px = new Color[size * size];
+            float half = size * 0.5f;
+            for (int y = 0; y < size; y++)
+            {
+                for (int x = 0; x < size; x++)
+                {
+                    float dx = x - half, dy = y - half;
+                    float r = Mathf.Sqrt(dx * dx + dy * dy);
+                    float ang = Mathf.Atan2(dy, dx);
+                    Color c = new Color(0, 0, 0, 0);
+
+                    bool ringA = Mathf.Abs(r - half * 0.92f) < 3f;
+                    bool ringB = Mathf.Abs(r - half * 0.72f) < 2.5f;
+                    bool spokes = r < half * 0.72f && Mathf.Abs(Mathf.Sin(ang * 3f)) < 0.05f;
+                    bool star = r < half * 0.62f && Mathf.Abs(Mathf.Sin(ang * 5f + 0.4f)) < 0.035f;
+
+                    if (ringA || ringB || spokes || star)
+                        c = new Color(0.05f, 0.055f, 0.07f, 0.72f);
+
+                    px[y * size + x] = c;
+                }
+            }
+            tex.SetPixels(px);
+            tex.Apply();
+            return tex;
+        }
+
+        private static Texture2D BakeGrate(int size)
+        {
+            var tex = new Texture2D(size, size, TextureFormat.RGBA32, false);
+            var px = new Color[size * size];
+            for (int y = 0; y < size; y++)
+            {
+                for (int x = 0; x < size; x++)
+                {
+                    bool frame = x < 14 || x > size - 15 || y < 14 || y > size - 15;
+                    bool bar = (x % 34) < 12;
+                    Color c;
+                    if (frame) c = new Color(0.30f, 0.32f, 0.37f, 1f);
+                    else if (bar) c = new Color(0.24f, 0.26f, 0.30f, 1f);
+                    else c = new Color(0.03f, 0.035f, 0.045f, 1f);
+                    px[y * size + x] = c;
+                }
+            }
+            tex.SetPixels(px);
+            tex.Apply();
+            return tex;
+        }
+
+        private static Texture2D BakeAcid(int size)
+        {
+            var tex = new Texture2D(size, size, TextureFormat.RGBA32, false);
+            var px = new Color[size * size];
+            float half = size * 0.5f;
+            for (int y = 0; y < size; y++)
+            {
+                for (int x = 0; x < size; x++)
+                {
+                    float dx = (x - half) / half, dy = (y - half) / half;
+                    float d = Mathf.Sqrt(dx * dx + dy * dy);
+                    float wobble = (Fbm(x / (float)size, y / (float)size, 4, 41) - 0.5f) * 0.55f;
+                    float edge = d + wobble * 0.6f;
+
+                    Color c = new Color(0, 0, 0, 0);
+                    if (edge < 0.9f)
+                    {
+                        Color core = Color.Lerp(new Color(0.34f, 0.55f, 0.16f, 0.9f), new Color(0.62f, 0.82f, 0.36f, 0.9f), Fbm(x / 26f, y / 26f, 4, 7));
+                        if (edge > 0.62f) core = new Color(0.09f, 0.12f, 0.05f, 0.92f);
+                        float bubbles = ValueNoise(x * 0.25f, y * 0.25f, 16, 3);
+                        if (bubbles > 0.9f) core = Color.Lerp(core, new Color(0.8f, 0.95f, 0.55f), 0.3f);
+                        c = core;
+                    }
+                    px[y * size + x] = c;
+                }
+            }
+            tex.SetPixels(px);
+            tex.Apply();
+            return tex;
+        }
+
+        private static Texture2D BakeMagicCircle(int size)
+        {
+            var tex = new Texture2D(size, size, TextureFormat.RGBA32, false);
+            var px = new Color[size * size];
+            float half = size * 0.5f;
+            var cyan = new Color(0.30f, 0.92f, 1f, 0.95f);
+
+            for (int y = 0; y < size; y++)
+            {
+                for (int x = 0; x < size; x++)
+                {
+                    float dx = x - half, dy = y - half;
+                    float r = Mathf.Sqrt(dx * dx + dy * dy);
+                    float ang = Mathf.Atan2(dy, dx);
+
+                    bool outer = Mathf.Abs(r - half * 0.94f) < 3.5f;
+                    bool inner = Mathf.Abs(r - half * 0.78f) < 2.5f;
+                    bool innerRing = Mathf.Abs(r - half * 0.34f) < 3f;
+                    bool ticks = r > half * 0.8f && r < half * 0.92f && Mathf.Abs(Mathf.Sin(ang * 8f)) < 0.06f;
+                    bool xMark = r < half * 0.28f && Mathf.Abs(Mathf.Abs(dx) - Mathf.Abs(dy)) < 5f;
+
+                    Color c = new Color(0, 0, 0, 0);
+                    if (outer || inner || innerRing || ticks || xMark) c = cyan;
+                    px[y * size + x] = c;
+                }
+            }
+            tex.SetPixels(px);
+            tex.Apply();
+            return tex;
+        }
+
+        private static Texture2D BakeSlash(int size)
+        {
+            var tex = new Texture2D(size, size, TextureFormat.RGBA32, false);
+            var px = new Color[size * size];
+            for (int y = 0; y < size; y++)
+            {
+                for (int x = 0; x < size; x++)
+                {
+                    float u = x / (float)size, v = y / (float)size;
+                    float arc = Mathf.Abs(v - (0.5f - Mathf.Pow((u - 0.5f) * 2f, 2f) * 0.28f));
+                    float a = Mathf.Clamp01(1f - arc * 14f) * Mathf.Clamp01(1f - Mathf.Abs(u - 0.5f) * 1.6f);
+                    px[y * size + x] = new Color(1f, 1f, 1f, a * a);
+                }
+            }
+            tex.SetPixels(px);
+            tex.Apply();
+            return tex;
+        }
+
+        private static void WritePng(Texture2D tex, string path)
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(path));
+            File.WriteAllBytes(path, tex.EncodeToPNG());
+            Object.DestroyImmediate(tex);
+        }
+
+        // ------------------------------------------------------- material / mesh helpers
+
+        private static Material LoadMat(string name)
+        {
+            return AssetDatabase.LoadAssetAtPath<Material>($"{MatDir}/{name}.mat");
+        }
+
+        private static Material GetOrCreate(string name, Shader shader, Color col)
+        {
+            var path = $"{MatDir}/{name}.mat";
+            var mat = AssetDatabase.LoadAssetAtPath<Material>(path);
+            if (mat == null)
+            {
+                mat = new Material(shader);
+                AssetDatabase.CreateAsset(mat, path);
+            }
+            mat.shader = shader;
+            if (mat.HasProperty("_BaseColor")) mat.SetColor("_BaseColor", col);
+            mat.color = col;
+            if (mat.HasProperty("_Smoothness")) mat.SetFloat("_Smoothness", 0.05f);
+            if (mat.HasProperty("_Metallic")) mat.SetFloat("_Metallic", 0f);
+            EditorUtility.SetDirty(mat);
+            return mat;
+        }
+
+        private static Material TexturedMat(string name, string texPath, Color tint, float smoothness = 0.05f)
+        {
+            var mat = GetOrCreate(name, LitShader, tint);
+            var tex = AssetDatabase.LoadAssetAtPath<Texture2D>(texPath);
+            if (tex != null)
+            {
+                if (mat.HasProperty("_BaseMap")) mat.SetTexture("_BaseMap", tex);
+                mat.mainTexture = tex;
+            }
+            if (mat.HasProperty("_Smoothness")) mat.SetFloat("_Smoothness", smoothness);
+            EditorUtility.SetDirty(mat);
+            return mat;
+        }
+
+        private static Material EmissiveMat(string name, Color col, Color emission, float intensity = 1f)
+        {
+            var mat = GetOrCreate(name, LitShader, col);
+            mat.EnableKeyword("_EMISSION");
+            if (mat.HasProperty("_EmissionColor")) mat.SetColor("_EmissionColor", emission * intensity);
+            EditorUtility.SetDirty(mat);
+            return mat;
+        }
+
+        private static Material CreateTransparentMat(string name, string texPath, Color col, bool additive)
+        {
+            var mat = GetOrCreate(name, UnlitShader, col);
+            mat.SetFloat("_Surface", 1f);
             mat.SetFloat("_Blend", additive ? 2f : 0f);
             mat.SetInt("_SrcBlend", (int)BlendMode.SrcAlpha);
             mat.SetInt("_DstBlend", (int)(additive ? BlendMode.One : BlendMode.OneMinusSrcAlpha));
@@ -510,54 +1305,38 @@ namespace Arkon.Editor
             mat.EnableKeyword("_SURFACE_TYPE_TRANSPARENT");
             mat.renderQueue = 3000;
             var tex = AssetDatabase.LoadAssetAtPath<Texture2D>(texPath);
-            mat.mainTexture = tex;
-            if (mat.HasProperty("_BaseMap")) mat.SetTexture("_BaseMap", tex);
+            if (tex != null)
+            {
+                if (mat.HasProperty("_BaseMap")) mat.SetTexture("_BaseMap", tex);
+                mat.mainTexture = tex;
+            }
             if (mat.HasProperty("_BaseColor")) mat.SetColor("_BaseColor", col);
             mat.color = col;
-            AssetDatabase.CreateAsset(mat, $"{MatDir}/{name}.mat");
+            EditorUtility.SetDirty(mat);
             return mat;
         }
 
-        private static void CreateGreenCrystal(Transform parent, Vector3 pos, Material crystalMat, Material stoneMat)
+        private static void SetTiling(Renderer r, float tx, float ty)
         {
-            var root = new GameObject("GreenCrystal");
-            root.transform.SetParent(parent, false);
-            root.transform.position = pos;
-
-            CreatePart(root.transform, "RockBase", PrimitiveType.Cylinder, new Vector3(0f, -0.15f, 0f), new Vector3(0.8f, 0.14f, 0.8f), stoneMat);
-            CreatePart(root.transform, "Shard1", PrimitiveType.Cube, new Vector3(0f, 0.35f, 0f), new Vector3(0.25f, 0.72f, 0.25f), crystalMat, Quaternion.Euler(8f, 20f, -6f));
-            CreatePart(root.transform, "Shard2", PrimitiveType.Cube, new Vector3(-0.22f, 0.15f, 0.12f), new Vector3(0.16f, 0.42f, 0.16f), crystalMat, Quaternion.Euler(-12f, 0f, 18f));
-
-            var lGo = new GameObject("CrystalLight");
-            lGo.transform.SetParent(root.transform, false);
-            lGo.transform.localPosition = new Vector3(0f, 0.6f, 0f);
-            var l = lGo.AddComponent<Light>();
-            l.type = LightType.Point;
-            l.color = new Color(0.45f, 1f, 0.45f);
-            l.range = 4.2f;
-            l.intensity = 2.0f;
+            if (r == null) return;
+            var mpb = new MaterialPropertyBlock();
+            r.GetPropertyBlock(mpb);
+            mpb.SetVector("_BaseMap_ST", new Vector4(tx, ty, 0f, 0f));
+            r.SetPropertyBlock(mpb);
         }
 
-        private static void CreateIronFence(Transform parent, Vector3 pos, Material ironMat)
+        private static GameObject CreateBox(Transform parent, string name, Vector3 pos, Vector3 scale, Material mat)
         {
-            var root = new GameObject("IronFence");
-            root.transform.SetParent(parent, false);
-            root.transform.position = pos;
-            for (int i = -2; i <= 2; i++)
-                CreatePart(root.transform, $"Bar_{i}", PrimitiveType.Cube, new Vector3(0f, 0.5f, i * 0.35f), new Vector3(0.06f, 1.0f, 0.06f), ironMat);
-            CreatePart(root.transform, "RailTop", PrimitiveType.Cube, new Vector3(0f, 0.82f, 0f), new Vector3(0.07f, 0.06f, 1.6f), ironMat);
+            var go = GameObject.CreatePrimitive(PrimitiveType.Cube);
+            go.name = name;
+            go.transform.SetParent(parent, false);
+            go.transform.position = pos;
+            go.transform.localScale = scale;
+            go.GetComponent<Renderer>().sharedMaterial = mat;
+            return go;
         }
 
-        private static void CreateBarrel(Transform parent, string name, Vector3 pos, Material woodMat, Material ironMat)
-        {
-            var root = new GameObject(name);
-            root.transform.SetParent(parent, false);
-            root.transform.position = pos;
-            CreatePart(root.transform, "Body", PrimitiveType.Cylinder, new Vector3(0f, 0.42f, 0f), new Vector3(0.55f, 0.42f, 0.55f), woodMat);
-            CreatePart(root.transform, "Ring", PrimitiveType.Cylinder, new Vector3(0f, 0.56f, 0f), new Vector3(0.57f, 0.05f, 0.57f), ironMat);
-        }
-
-        private static void CreatePart(Transform parent, string name, PrimitiveType type, Vector3 localPos, Vector3 scale, Material mat, Quaternion? rot = null)
+        private static GameObject CreatePart(Transform parent, string name, PrimitiveType type, Vector3 localPos, Vector3 scale, Material mat, Quaternion? rot)
         {
             var go = GameObject.CreatePrimitive(type);
             go.name = name;
@@ -567,140 +1346,68 @@ namespace Arkon.Editor
             go.transform.localScale = scale;
             if (rot.HasValue) go.transform.localRotation = rot.Value;
             go.GetComponent<Renderer>().sharedMaterial = mat;
+            return go;
         }
 
-        private static Material CreateColorMat(string name, Shader shader, Color col, float outlineWidth)
+        private static GameObject CreateQuadDecal(Transform parent, string name, Vector3 pos, Vector3 scale, Material mat)
         {
-            var mat = new Material(shader);
-            mat.color = col;
-            if (mat.HasProperty("_OutlineWidth")) mat.SetFloat("_OutlineWidth", outlineWidth);
-            AssetDatabase.CreateAsset(mat, $"{MatDir}/{name}.mat");
-            return mat;
+            var go = GameObject.CreatePrimitive(PrimitiveType.Quad);
+            go.name = name;
+            Object.DestroyImmediate(go.GetComponent<Collider>());
+            go.transform.SetParent(parent, false);
+            go.transform.position = pos;
+            go.transform.localRotation = Quaternion.Euler(90f, 0f, 0f);
+            go.transform.localScale = new Vector3(scale.x, scale.y, 1f);
+            go.GetComponent<Renderer>().sharedMaterial = mat;
+            return go;
         }
 
-        private static Material CreateTexturedMat(string name, Shader shader, string texPath, Color col, float outlineWidth)
+        private static void CreateGlow(Transform parent, Vector3 localPos, float size, Material halo)
         {
-            var mat = CreateColorMat(name, shader, col, outlineWidth);
-            mat.mainTexture = AssetDatabase.LoadAssetAtPath<Texture2D>(texPath);
-            EditorUtility.SetDirty(mat);
-            return mat;
+            var go = GameObject.CreatePrimitive(PrimitiveType.Quad);
+            go.name = "Glow";
+            Object.DestroyImmediate(go.GetComponent<Collider>());
+            go.transform.SetParent(parent, false);
+            go.transform.localPosition = localPos;
+            go.transform.localScale = Vector3.one * size;
+            go.GetComponent<Renderer>().sharedMaterial = halo;
+            go.AddComponent<Billboard>();
         }
 
-        private static Material CreateEmissiveMat(string name, Color col, Color emission)
+        private static void CreateGroundPool(Transform parent, string name, Vector3 localPos, float size, Color col, Palette pal)
         {
-            Shader s = Shader.Find("Universal Render Pipeline/Lit");
-            if (s == null) s = Shader.Find("Standard");
-            var mat = new Material(s);
-            if (mat.HasProperty("_BaseColor")) mat.SetColor("_BaseColor", col);
-            mat.color = col;
-            mat.EnableKeyword("_EMISSION");
-            mat.SetColor("_EmissionColor", emission);
-            AssetDatabase.CreateAsset(mat, $"{MatDir}/{name}.mat");
-            return mat;
+            var mat = CreateTransparentMat(name, TexDir + "/Gen/halo.png", col, true);
+            var go = CreateQuadDecal(parent, "GroundGlow_" + name, localPos, new Vector3(size, size, 1f), mat);
+            go.transform.localPosition = localPos;
         }
 
-        private static void GenerateTextures()
+        private static void CreateGroundShadow(Transform parent, float size, Palette pal)
         {
-            // 1. StoneFloor.png (azulejos escuros de pedra)
-            var floor = new Texture2D(256, 256, TextureFormat.RGBA32, false);
-            for (int y = 0; y < 256; y++)
-            {
-                for (int x = 0; x < 256; x++)
-                {
-                    bool grout = (x % 64 < 3) || (y % 64 < 3);
-                    float n = Mathf.PerlinNoise(x * 0.08f, y * 0.08f) * 0.06f;
-                    Color c = grout ? new Color(0.08f, 0.09f, 0.12f) : new Color(0.20f + n, 0.22f + n, 0.26f + n);
-                    floor.SetPixel(x, y, c);
-                }
-            }
-            SavePng(floor, $"{TexDir}/StoneFloor.png");
-
-            // 2. DespertarCircle.png (Círculo arcano ciano com X central)
-            var circ = new Texture2D(512, 512, TextureFormat.RGBA32, false);
-            ClearTex(circ, new Color(0, 0, 0, 0));
-            Vector2 center = new Vector2(256, 256);
-            Color cyan = new Color(0.35f, 0.90f, 1f, 1f);
-            for (int y = 0; y < 512; y++)
-            {
-                for (int x = 0; x < 512; x++)
-                {
-                    Vector2 p = new Vector2(x, y) - center;
-                    float r = p.magnitude;
-                    float ang = Mathf.Atan2(p.y, p.x);
-                    bool outerRing = Mathf.Abs(r - 235f) < 6f;
-                    bool midRing = Mathf.Abs(r - 195f) < 4f;
-                    bool innerRing = Mathf.Abs(r - 95f) < 5f;
-                    bool ticks = (r > 198f && r < 232f) && (Mathf.Abs(Mathf.Sin(ang * 6f)) < 0.08f);
-                    bool crossX = (r < 72f) && (Mathf.Abs(Mathf.Abs(p.x) - Mathf.Abs(p.y)) < 6.5f);
-                    if (outerRing || midRing || innerRing || ticks || crossX)
-                        circ.SetPixel(x, y, cyan);
-                }
-            }
-            SavePng(circ, $"{TexDir}/DespertarCircle.png");
-
-            // 3. AcidPuddle.png
-            var acid = new Texture2D(256, 256, TextureFormat.RGBA32, false);
-            ClearTex(acid, new Color(0, 0, 0, 0));
-            for (int y = 0; y < 256; y++)
-            {
-                for (int x = 0; x < 256; x++)
-                {
-                    float d = Vector2.Distance(new Vector2(x, y), new Vector2(128, 128));
-                    if (d < 112f)
-                    {
-                        bool rim = d > 105f;
-                        bool spot1 = Vector2.Distance(new Vector2(x, y), new Vector2(96, 138)) < 18f;
-                        bool spot2 = Vector2.Distance(new Vector2(x, y), new Vector2(158, 114)) < 14f;
-                        Color c = rim ? new Color(0.11f, 0.18f, 0.07f, 1f) :
-                                  (spot1 || spot2) ? new Color(0.18f, 0.28f, 0.09f, 1f) :
-                                  new Color(0.58f, 0.86f, 0.25f, 0.96f);
-                        acid.SetPixel(x, y, c);
-                    }
-                }
-            }
-            SavePng(acid, $"{TexDir}/AcidPuddle.png");
-
-            // 4. SewerGrate.png
-            var grate = new Texture2D(128, 128, TextureFormat.RGBA32, false);
-            for (int y = 0; y < 128; y++)
-            {
-                for (int x = 0; x < 128; x++)
-                {
-                    bool frame = x < 10 || x > 118 || y < 10 || y > 118;
-                    bool bar = (x % 22) < 8;
-                    grate.SetPixel(x, y, (frame || bar) ? new Color(0.24f, 0.26f, 0.30f, 1f) : new Color(0.05f, 0.06f, 0.08f, 1f));
-                }
-            }
-            SavePng(grate, $"{TexDir}/SewerGrate.png");
-
-            // 5. OccultSigil.png
-            var sigil = new Texture2D(256, 256, TextureFormat.RGBA32, false);
-            ClearTex(sigil, new Color(0, 0, 0, 0));
-            for (int y = 0; y < 256; y++)
-            {
-                for (int x = 0; x < 256; x++)
-                {
-                    Vector2 p = new Vector2(x - 128, y - 128);
-                    float r = p.magnitude;
-                    float a = Mathf.Atan2(p.y, p.x);
-                    if (Mathf.Abs(r - 110f) < 4f || Mathf.Abs(r - 85f) < 3f || (r < 85f && Mathf.Abs(Mathf.Sin(a * 2.5f)) < 0.06f))
-                        sigil.SetPixel(x, y, new Color(0.06f, 0.07f, 0.09f, 0.85f));
-                }
-            }
-            SavePng(sigil, $"{TexDir}/OccultSigil.png");
+            var go = CreateQuadDecal(parent, "ContactShadow", new Vector3(0f, 0.014f, 0f), new Vector3(size, size * 0.9f, 1f), pal.Shadow);
+            go.transform.localPosition = new Vector3(0f, 0.014f, 0f);
         }
 
-        private static void ClearTex(Texture2D tex, Color col)
+        private static Light CreatePointLight(Transform parent, Vector3 localPos, Color col, float range, float intensity, bool shadows)
         {
-            var pixels = tex.GetPixels();
-            for (int i = 0; i < pixels.Length; i++) pixels[i] = col;
-            tex.SetPixels(pixels);
+            var go = new GameObject("PointLight");
+            go.transform.SetParent(parent, false);
+            go.transform.localPosition = localPos;
+            var l = go.AddComponent<Light>();
+            l.type = LightType.Point;
+            l.color = col;
+            l.range = range;
+            l.intensity = intensity;
+            // point-light shadow maps produce fan artifacts on the large flat floor; blob decals do the job
+            l.shadows = LightShadows.None;
+            return l;
         }
 
-        private static void SavePng(Texture2D tex, string path)
+        private static Color C(float r, float g, float b) => new Color(r, g, b);
+
+        private static void SetBool(SerializedObject so, string propertyName, bool value)
         {
-            tex.Apply();
-            File.WriteAllBytes(path, tex.EncodeToPNG());
+            var prop = so.FindProperty(propertyName);
+            if (prop != null) prop.boolValue = value;
         }
 
         private static void EnsureDir(string path)
