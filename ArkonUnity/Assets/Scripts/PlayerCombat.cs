@@ -10,6 +10,7 @@ namespace Arkon
         public Material lanceMaterial;
         public Material slashMaterial;
         public ArkonHUD hud;
+        public PlayerAnimator animator;
 
         private ArkonPlayer _player;
         private float _slashCooldown;
@@ -101,6 +102,7 @@ namespace Arkon
         private void TriggerSlash()
         {
             _slashCooldown = 0.34f;
+            if (animator != null) animator.TriggerAttack();
             Vector3 dir = _player.AimDirection;
             float dmg = IsInsideDespertar(transform.position) ? 26f : 20f;
 
@@ -124,6 +126,7 @@ namespace Arkon
         {
             if (!_player.TryConsumeEnergy(25f)) return;
             _lanceCooldown = 0.48f;
+            if (animator != null) animator.TriggerShoot();
 
             Vector3 dir = _player.AimDirection;
             float range = 7.2f;

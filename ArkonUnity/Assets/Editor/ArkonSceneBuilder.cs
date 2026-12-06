@@ -605,7 +605,8 @@ namespace Arkon.Editor
             var visual = new GameObject("Visual").transform;
             visual.SetParent(root.transform, false);
 
-            BuildHunterFallback(visual, pal);
+            bool hasModel = TryInstantiateCharInicial(visual);
+            if (!hasModel) BuildHunterFallback(visual, pal);
 
             CreateGroundShadow(visual, 0.9f, pal);
 
@@ -613,12 +614,23 @@ namespace Arkon.Editor
             playerComp.visualRoot = visual;
             playerComp.hud = hud;
 
+            PlayerAnimator animator = null;
+            if (hasModel)
+            {
+                animator = root.AddComponent<PlayerAnimator>();
+                animator.visualRoot = visual;
+                animator.walkSpeed = 4.5f;
+                animator.Bind();
+                playerComp.animator = animator;
+            }
+
             var combat = root.AddComponent<PlayerCombat>();
             combat.despertarCircleObj = despertarCircle;
             combat.despertarLight = despertarLight;
             combat.lanceMaterial = pal.Lance;
             combat.slashMaterial = pal.Slash;
             combat.hud = hud;
+            combat.animator = animator;
 
             root.transform.position = new Vector3(1.6f, 0f, -1.2f);
             return root;
@@ -649,7 +661,8 @@ namespace Arkon.Editor
             CreatePart(visual, "HalberdGuard", PrimitiveType.Cube, new Vector3(0.34f, 1.05f, 1.18f), new Vector3(0.22f, 0.05f, 0.07f), blade, null);
         }
 
-        private static bool TryInstantiateCharInicial(Transform visual)        {
+        private static bool TryInstantiateCharInicial(Transform visual)
+        {
             var glbPrefab = AssetDatabase.LoadAssetAtPath<GameObject>(PlayerModelPath);
             if (glbPrefab == null || glbPrefab.GetComponentsInChildren<Renderer>(true).Length == 0)
             {
@@ -661,7 +674,9 @@ namespace Arkon.Editor
             var model = (GameObject)PrefabUtility.InstantiatePrefab(glbPrefab, visual);
             model.name = "CharInicialModel";
             model.transform.localPosition = Vector3.zero;
-            model.transform.localRotation = Quaternion.identity;
+            // O modelo olha para -X; o jogador usa +Z como frente.
+            model.transform.localRotation = Quaternion.Euler(0f, 90f, 0f);
+            model.transform.localScale = Vector3.one;
 
             var renderers = model.GetComponentsInChildren<Renderer>();
             if (renderers.Length > 0)
