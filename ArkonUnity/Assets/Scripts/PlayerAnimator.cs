@@ -34,6 +34,8 @@ namespace Arkon
         private float _shootTime;
         private float _slideTime;
         private bool _ready;
+        private int _bindAttempts;
+        private float _slideVisualOffset;
 
         public bool IsPlayingAction => _attackTime > 0f || _shootTime > 0f || _slideTime > 0f;
 
@@ -111,10 +113,18 @@ namespace Arkon
 
         private void LateUpdate()
         {
-            if (!_ready) return;
+            if (!_ready)
+            {
+                // O modelo pode chegar depois do Start (instância de prefab na cena).
+                if (_bindAttempts < 40)
+                {
+                    _bindAttempts++;
+                    Bind();
+                }
+                if (!_ready) return;
+            }
 
-            float dt = Mathf.Max(Time.deltaTime, 0.0001f);
-            Vector3 delta = transform.position - _lastPos;
+            float dt = Mathf.Max(Time.deltaTime, 0.0001f);            Vector3 delta = transform.position - _lastPos;
             _lastPos = transform.position;
             delta.y = 0f;
             _speed = Mathf.Lerp(_speed, delta.magnitude / dt, 12f * dt);
@@ -152,6 +162,15 @@ namespace Arkon
             float breathe = Mathf.Sin(Time.time * 1.9f);
             float idleArm = 1f - gait;
 
+            // desfaz o rebaixamento do deslize aplicado no quadro anterior
+            if (visualRoot != null && Mathf.Abs(_slideVisualOffset) > 0.0001f)
+            {
+                Vector3 lp0 = visualRoot.localPosition;
+                lp0.y += _slideVisualOffset;
+                visualRoot.localPosition = lp0;
+                _slideVisualOffset = 0f;
+            }
+
             // ---------------- braços
             Vector3 lUpperDir = new Vector3(-0.30f, -0.95f, 0.03f);
             Vector3 rUpperDir = new Vector3(0.30f, -0.95f, 0.03f);
@@ -176,8 +195,8 @@ namespace Arkon
             if (attackWeight > 0f)
             {
                 float p = 1f - _attackTime / AttackDuration;
-                Vector3 wind = new Vector3(0.72f, 0.55f, -0.34f);
-                Vector3 strike = new Vector3(-0.62f, -0.14f, 0.77f);
+                Vector3 wind = new Vector3(0.42f, 0.92f, -0.36f);
+                Vector3 strike = new Vector3(-0.34f, -0.72f, 0.60f);
                 Vector3 actUpper = p < 0.34f
                     ? Vector3.Lerp(rUpperDir, wind, Sm(p / 0.34f))
                     : p < 0.62f
@@ -185,10 +204,10 @@ namespace Arkon
                         : Vector3.Lerp(strike, rUpperDir, Sm((p - 0.62f) / 0.38f));
 
                 Vector3 actFore = p < 0.34f
-                    ? Vector3.Lerp(rForeDir, new Vector3(0.45f, 0.82f, -0.30f), Sm(p / 0.34f))
+                    ? Vector3.Lerp(rForeDir, new Vector3(0.28f, 0.94f, -0.20f), Sm(p / 0.34f))
                     : p < 0.62f
-                        ? Vector3.Lerp(new Vector3(0.45f, 0.82f, -0.30f), new Vector3(-0.30f, -0.18f, 0.94f), Sm((p - 0.34f) / 0.28f))
-                        : Vector3.Lerp(new Vector3(-0.30f, -0.18f, 0.94f), rForeDir, Sm((p - 0.62f) / 0.38f));
+                        ? Vector3.Lerp(new Vector3(0.28f, 0.94f, -0.20f), new Vector3(-0.30f, -0.80f, 0.52f), Sm((p - 0.34f) / 0.28f))
+                        : Vector3.Lerp(new Vector3(-0.30f, -0.80f, 0.52f), rForeDir, Sm((p - 0.62f) / 0.38f));
 
                 rUpperDir = Vector3.Lerp(rUpperDir, actUpper, attackWeight);
                 rForeDir = Vector3.Lerp(rForeDir, actFore, attackWeight);
@@ -206,8 +225,8 @@ namespace Arkon
                 Vector3 aimFore = new Vector3(0.10f, 0.06f, 0.99f);
                 rUpperDir = Vector3.Lerp(rUpperDir, aimUpper, shootWeight * raise);
                 rForeDir = Vector3.Lerp(rForeDir, aimFore, shootWeight * raise);
-                lUpperDir = Vector3.Lerp(lUpperDir, new Vector3(-0.18f, -0.30f, 0.94f), shootWeight * raise);
-                lForeDir = Vector3.Lerp(lForeDir, new Vector3(-0.02f, 0.02f, 1f), shootWeight * raise);
+                lUpperDir = Vector3.Lerp(lUpperDir, new Vector3(-0.04f, -0.10f, 0.99f), shootWeight * raise);
+                lForeDir = Vector3.Lerp(lForeDir, new Vector3(0.02f, 0f, 1f), shootWeight * raise);
                 twist += 12f * shootWeight * raise;
             }
 
@@ -229,11 +248,11 @@ namespace Arkon
             {
                 float p = 1f - _slideTime / SlideDuration;
                 float low = p < 0.25f ? Sm(p / 0.25f) : (p > 0.7f ? 1f - Sm((p - 0.7f) / 0.3f) : 1f);
-                spineBaseDir = Vector3.Lerp(spineBaseDir, new Vector3(0f, 0.55f, 0.83f), slideWeight * low);
-                lThighDir = Vector3.Lerp(lThighDir, new Vector3(-0.08f, -0.55f, 0.83f), slideWeight * low);
-                lCalfDir = Vector3.Lerp(lCalfDir, new Vector3(-0.05f, -0.95f, 0.30f), slideWeight * low);
-                rThighDir = Vector3.Lerp(rThighDir, new Vector3(0.16f, -0.85f, -0.50f), slideWeight * low);
-                rCalfDir = Vector3.Lerp(rCalfDir, new Vector3(0.05f, -0.70f, -0.70f), slideWeight * low);
+                spineBaseDir = Vector3.Lerp(spineBaseDir, new Vector3(0f, 0.42f, 0.91f), slideWeight * low);
+                lThighDir = Vector3.Lerp(lThighDir, new Vector3(-0.30f, -0.62f, 0.72f), slideWeight * low);
+                lCalfDir = Vector3.Lerp(lCalfDir, new Vector3(-0.12f, -0.96f, 0.25f), slideWeight * low);
+                rThighDir = Vector3.Lerp(rThighDir, new Vector3(0.28f, -0.86f, -0.44f), slideWeight * low);
+                rCalfDir = Vector3.Lerp(rCalfDir, new Vector3(0.10f, -0.72f, -0.69f), slideWeight * low);
                 lUpperDir = Vector3.Lerp(lUpperDir, new Vector3(-0.40f, -0.60f, -0.70f), slideWeight * low);
                 rUpperDir = Vector3.Lerp(rUpperDir, new Vector3(0.45f, -0.65f, -0.60f), slideWeight * low);
                 lForeDir = Vector3.Lerp(lForeDir, new Vector3(-0.26f, -0.72f, -0.64f), slideWeight * low);
@@ -273,6 +292,15 @@ namespace Arkon
                 _head.rotation = _head.rotation * Quaternion.Euler(breathe * 1.6f * idleArm, 0f, 0f);
             if (_spine2 != null)
                 _spine2.rotation = _spine2.rotation * Quaternion.Euler(breathe * 0.9f * idleArm, 0f, 0f);
+
+            // no deslize o corpo abaixa junto com as pernas
+            if (slideWeight > 0f && visualRoot != null)
+            {
+                _slideVisualOffset = 0.36f * slideWeight;
+                Vector3 lp = visualRoot.localPosition;
+                lp.y -= _slideVisualOffset;
+                visualRoot.localPosition = lp;
+            }
         }
 
         private static void Aim(Transform bone, Transform child, Vector3 worldDir)
@@ -287,7 +315,8 @@ namespace Arkon
         {
             if (timeLeft <= 0f) return 0f;
             float p = 1f - timeLeft / duration;
-            return Mathf.Sin(Mathf.Clamp01(p) * Mathf.PI) * 0.96f + 0.04f;
+            // satura rápido: a pose da ação domina quase toda a duração
+            return Mathf.Clamp01(Mathf.Sin(Mathf.Clamp01(p) * Mathf.PI) * 2.6f);
         }
 
         private static float Sm(float t)
