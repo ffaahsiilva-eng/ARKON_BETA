@@ -614,23 +614,12 @@ namespace Arkon.Editor
             playerComp.visualRoot = visual;
             playerComp.hud = hud;
 
-            PlayerAnimator animator = null;
-            if (hasModel)
-            {
-                animator = root.AddComponent<PlayerAnimator>();
-                animator.visualRoot = visual;
-                animator.walkSpeed = 4.5f;
-                animator.Bind();
-                playerComp.animator = animator;
-            }
-
             var combat = root.AddComponent<PlayerCombat>();
             combat.despertarCircleObj = despertarCircle;
             combat.despertarLight = despertarLight;
             combat.lanceMaterial = pal.Lance;
             combat.slashMaterial = pal.Slash;
             combat.hud = hud;
-            combat.animator = animator;
 
             root.transform.position = new Vector3(1.6f, 0f, -1.2f);
             return root;

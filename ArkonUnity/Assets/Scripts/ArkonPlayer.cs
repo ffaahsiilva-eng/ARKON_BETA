@@ -13,7 +13,6 @@ namespace Arkon
 
         public Transform visualRoot;
         public ArkonHUD hud;
-        public PlayerAnimator animator;
 
         private CharacterController _cc;
         private Camera _cam;
@@ -98,7 +97,6 @@ namespace Arkon
                 _dashTimer = 0.14f;
                 _dashCooldown = 0.85f;
                 _dashDir = AimDirection;
-                if (animator != null) animator.TriggerSlide();
             }
 
             Vector3 move = Vector3.zero;
