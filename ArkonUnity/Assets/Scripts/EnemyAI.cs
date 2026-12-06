@@ -22,8 +22,10 @@ namespace Arkon
         private ArkonPlayer _player;
         private CharacterController _cc;
         private Camera _cam;
+        private Animator _animator;
         private Renderer[] _renderers;
         private Color[] _origColors;
+        private Color[] _origEmission;
 
         private bool _aggro;
         private float _attackCooldown = 0.8f;
@@ -39,12 +41,15 @@ namespace Arkon
 
             if (visualRoot != null)
             {
+                _animator = visualRoot.GetComponentInChildren<Animator>(true);
                 _renderers = visualRoot.GetComponentsInChildren<Renderer>();
                 _origColors = new Color[_renderers.Length];
+                _origEmission = new Color[_renderers.Length];
                 for (int i = 0; i < _renderers.Length; i++)
                 {
-                    if (_renderers[i].material.HasProperty("_Color"))
-                        _origColors[i] = _renderers[i].material.color;
+                    var mat = _renderers[i].material;
+                    if (mat.HasProperty("_Color")) _origColors[i] = mat.color;
+                    if (mat.HasProperty("_Emission")) _origEmission[i] = mat.GetColor("_Emission");
                 }
             }
             if (alertIcon != null) alertIcon.SetActive(false);
@@ -86,6 +91,9 @@ namespace Arkon
             Vector3 move = _knockbackVel;
             _knockbackVel = Vector3.Lerp(_knockbackVel, Vector3.zero, 1f - Mathf.Exp(-10f * Time.deltaTime));
 
+            bool walking = false;
+            bool attacked = false;
+
             if (_aggro)
             {
                 Vector3 dir = dist > 0.01f ? toPlayer / dist : Vector3.forward;
@@ -95,18 +103,22 @@ namespace Arkon
                 if (dist > attackRange)
                 {
                     move += dir * moveSpeed;
-                    if (visualRoot != null)
-                    {
-                        float bob = Mathf.Abs(Mathf.Sin(Time.time * 10f + transform.position.x)) * 0.05f;
-                        visualRoot.localPosition = new Vector3(0f, bob, 0f);
-                    }
+                    walking = true;
                 }
                 else if (_attackCooldown <= 0f)
                 {
                     _attackCooldown = 1.15f;
+                    if (_animator != null)
+                    {
+                        _animator.speed = 1f;
+                        _animator.SetTrigger("Attack");
+                        attacked = true;
+                    }
                     _player.TakeDamage(damage);
                 }
             }
+
+            UpdateAnimation(walking, attacked);
 
             move.y = -4f;
             if (_cc != null) _cc.Move(move * Time.deltaTime);
@@ -138,6 +150,16 @@ namespace Arkon
                 Destroy(gameObject);
         }
 
+        private void UpdateAnimation(bool walking, bool attacking)
+        {
+            if (_animator == null) return;
+
+            _animator.SetFloat("Speed", walking ? 1f : 0f);
+            if (attacking) return;
+            // O clipe de andar tem passo fixo; acerta a cadência pela velocidade do monstro.
+            _animator.speed = walking ? Mathf.Clamp(moveSpeed / 2.2f, 0.75f, 1.5f) : 1f;
+        }
+
         private void UpdateHitFlash()
         {
             if (_renderers == null) return;
@@ -148,14 +170,18 @@ namespace Arkon
                 {
                     if (r.material.HasProperty("_Color"))
                         r.material.color = Color.white;
+                    // O material toon não muda com _Color: o flash vem da emissão.
+                    if (r.material.HasProperty("_Emission"))
+                        r.material.SetColor("_Emission", new Color(0.55f, 0.5f, 0.45f, 1f));
                 }
             }
             else
             {
                 for (int i = 0; i < _renderers.Length; i++)
                 {
-                    if (_renderers[i].material.HasProperty("_Color"))
-                        _renderers[i].material.color = _origColors[i];
+                    var mat = _renderers[i].material;
+                    if (mat.HasProperty("_Color")) mat.color = _origColors[i];
+                    if (mat.HasProperty("_Emission")) mat.SetColor("_Emission", _origEmission[i]);
                 }
             }
         }

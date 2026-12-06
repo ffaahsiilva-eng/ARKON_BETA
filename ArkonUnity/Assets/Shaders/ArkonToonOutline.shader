@@ -10,6 +10,8 @@ Shader "Arkon/ToonOutline"
         _OutlineWidth ("Outline Width", Range(0.0, 0.08)) = 0.022
         _ShadowTint ("Shadow Tint", Color) = (0.55, 0.57, 0.65, 1)
         _Emission ("Emission", Color) = (0,0,0,0)
+        _RimColor ("Rim Color", Color) = (0,0,0,1)
+        _RimPower ("Rim Power", Range(0.5, 8.0)) = 3.0
     }
 
     // SubShader 1: Universal Render Pipeline (URP)
@@ -57,6 +59,8 @@ Shader "Arkon/ToonOutline"
                 float _OutlineWidth;
                 half4 _ShadowTint;
                 half4 _Emission;
+                half4 _RimColor;
+                float _RimPower;
             CBUFFER_END
 
             Varyings vert(Attributes IN)
@@ -93,7 +97,9 @@ Shader "Arkon/ToonOutline"
                 #endif
 
                 half3 ambient = SampleSH(normal) * tex.rgb * 0.55;
-                half3 finalCol = lit + ambient + _Emission.rgb;
+                float3 viewDir = normalize(GetWorldSpaceViewDir(IN.worldPos));
+                float rim = pow(1.0 - saturate(dot(normal, viewDir)), max(0.5, _RimPower));
+                half3 finalCol = lit + ambient + _Emission.rgb + _RimColor.rgb * rim;
                 return half4(finalCol, 1.0);
             }
             ENDHLSL

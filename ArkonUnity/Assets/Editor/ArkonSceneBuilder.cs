@@ -20,6 +20,11 @@ namespace Arkon.Editor
         private const string PlayerModelPath = "Assets/Models/CharPrincipal.glb";
         private const string MonsterModelPath = "Assets/Models/MonstroKeron.glb";
         private const string MonsterMaterialPath = "Assets/Materials/MonstroKeronToon.mat";
+        private const string MonsterWalkFbx = "Assets/Animations/KeronAndando.fbx";
+        private const string MonsterAttackFbx = "Assets/Animations/KeronAtaque.fbx";
+        private const string MonsterWalkClipPath = "Assets/Animations/KeronWalk.anim";
+        private const string MonsterAttackClipPath = "Assets/Animations/KeronAttack.anim";
+        private const string MonsterControllerPath = "Assets/Animations/KeronMonster.controller";
 
         private static Shader LitShader => Shader.Find("Universal Render Pipeline/Lit");
         private static Shader UnlitShader => Shader.Find("Universal Render Pipeline/Unlit");
@@ -50,6 +55,7 @@ namespace Arkon.Editor
             var despertar = BuildDespertar(pal);
             var player = BuildPlayer(pal, hud, despertar.circle, despertar.light);
 
+            PrepareMonsterAnimation();
             BuildEnemies(pal);
             BuildCamera(player.transform);
             BuildPostProcessing();
@@ -626,29 +632,16 @@ namespace Arkon.Editor
 
             CharPrincipalSetup.Setup();
 
-            AttachArmorInventory(root);
+            AttachInventory(root);
 
             root.transform.position = new Vector3(1.6f, 0f, -1.2f);
             return root;
         }
 
-        // Equipamento de armadura + inventário em papel-doll. As peças vêm do
-        // ArmorSetInicial.glb já dividido em Assets/ArmorParts.
-        private static void AttachArmorInventory(GameObject root)
+        // Inventário em papel-doll: slots de Asa/Arma/Escudo/Anéis prontos e vazios.
+        private static void AttachInventory(GameObject root)
         {
-            var equipment = root.AddComponent<ArmorEquipment>();
-            equipment.armorMaterial = AssetDatabase.LoadAssetAtPath<Material>(MatDir + "/ArmorSetMat.mat");
-            equipment.capaceteMesh = AssetDatabase.LoadAssetAtPath<Mesh>("Assets/ArmorParts/Capacete.asset");
-            equipment.peitoralMesh = AssetDatabase.LoadAssetAtPath<Mesh>("Assets/ArmorParts/Peitoral.asset");
-            equipment.coxaLMesh = AssetDatabase.LoadAssetAtPath<Mesh>("Assets/ArmorParts/Coxa_L.asset");
-            equipment.coxaRMesh = AssetDatabase.LoadAssetAtPath<Mesh>("Assets/ArmorParts/Coxa_R.asset");
-            equipment.botaLMesh = AssetDatabase.LoadAssetAtPath<Mesh>("Assets/ArmorParts/Bota_L.asset");
-            equipment.botaRMesh = AssetDatabase.LoadAssetAtPath<Mesh>("Assets/ArmorParts/Bota_R.asset");
-            equipment.luvaLMesh = AssetDatabase.LoadAssetAtPath<Mesh>("Assets/ArmorParts/Luva_L.asset");
-            equipment.luvaRMesh = AssetDatabase.LoadAssetAtPath<Mesh>("Assets/ArmorParts/Luva_R.asset");
-
-            var inventory = root.AddComponent<InventoryUI>();
-            inventory.equipment = equipment;
+            root.AddComponent<InventoryUI>();
         }
 
         private static void BuildHunterFallback(Transform visual, Palette pal)
@@ -711,20 +704,18 @@ namespace Arkon.Editor
             if (kind == EnemyKind.Ghoul)
             {
                 ai.maxHp = 60f; ai.hp = 60f; ai.moveSpeed = 2.65f; ai.damage = 12f; ai.aggroRange = 3.4f;
-                visualHeight = 1.7f;
             }
             else if (kind == EnemyKind.Chimera)
             {
                 ai.maxHp = 220f; ai.hp = 220f; ai.moveSpeed = 2.2f; ai.damage = 12f; ai.aggroRange = 3.6f;
-                visualHeight = 2.1f;
             }
             else
             {
                 ai.maxHp = 85f; ai.hp = 85f; ai.moveSpeed = 2.4f; ai.damage = 10f; ai.aggroRange = 3.8f;
-                visualHeight = 1.3f;
             }
 
-            // Todos os monstros usam o Keron: visual cartoon com contorno e sombra.
+            // Todos os monstros usam o Keron no mesmo tamanho, com visual cartoon.
+            visualHeight = 1.8f;
             AttachMonsterVisual(visual, visualHeight);
 
             CreateGroundShadow(visual, visualHeight * 0.62f, pal);
@@ -767,6 +758,268 @@ namespace Arkon.Editor
             return root;
         }
 
+        // --------------------------------------------------- monster animation
+
+        // O Keron do GLB usa um rig Tripo (Pelvis/L_Thigh/...) e os clipes vieram em rig
+        // Mixamo. O rig do GLB não aceita Avatar humanóide, então os clipes são assados
+        // aqui: cada frame do FBX é amostrado e a rotação relativa de cada osso é
+        // aplicada ao osso equivalente do Keron. O FBX nunca entra na cena.
+        private static void PrepareMonsterAnimation()
+        {
+            EnsureDir("Assets/Animations");
+            ConfigureAnimationSource(MonsterWalkFbx, "KeronAndando", true);
+            ConfigureAnimationSource(MonsterAttackFbx, "KeronAtaque", false);
+
+            var walk = BakeKeronClip(MonsterWalkFbx, "KeronAndando", MonsterWalkClipPath, true);
+            var attack = BakeKeronClip(MonsterAttackFbx, "KeronAtaque", MonsterAttackClipPath, false);
+            if (walk == null)
+            {
+                Debug.LogWarning("[ArkonSceneBuilder] Clipe de andar do Keron não encontrado.");
+                return;
+            }
+
+            BuildMonsterController(walk, attack);
+        }
+
+        private static void ConfigureAnimationSource(string path, string clipName, bool loop)
+        {
+            var importer = AssetImporter.GetAtPath(path) as ModelImporter;
+            if (importer == null) return;
+
+            bool changed = false;
+            if (importer.animationType != ModelImporterAnimationType.Generic)
+            {
+                importer.animationType = ModelImporterAnimationType.Generic;
+                changed = true;
+            }
+            if (importer.avatarSetup != ModelImporterAvatarSetup.NoAvatar)
+            {
+                importer.avatarSetup = ModelImporterAvatarSetup.NoAvatar;
+                changed = true;
+            }
+            if (!importer.importAnimation)
+            {
+                importer.importAnimation = true;
+                changed = true;
+            }
+
+            var clips = importer.clipAnimations;
+            if (clips == null || clips.Length == 0) clips = importer.defaultClipAnimations;
+            if (clips != null && clips.Length > 0)
+            {
+                if (clips[0].name != clipName || clips[0].loopTime != loop)
+                {
+                    clips[0].name = clipName;
+                    clips[0].loopTime = loop;
+                    clips[0].loopPose = false;
+                    importer.clipAnimations = clips;
+                    changed = true;
+                }
+            }
+
+            if (changed) importer.SaveAndReimport();
+        }
+
+        private static AnimationClip LoadMonsterClip(string path, string clipName)
+        {
+            foreach (var asset in AssetDatabase.LoadAllAssetsAtPath(path))
+            {
+                var clip = asset as AnimationClip;
+                if (clip != null && clip.name == clipName) return clip;
+            }
+            return null;
+        }
+
+        private static Transform FindByName(Transform root, string name)
+        {
+            foreach (var t in root.GetComponentsInChildren<Transform>(true))
+                if (t.name == name) return t;
+            return null;
+        }
+
+        // Ossos do rig Mixamo do FBX e o caminho equivalente no rig Tripo do GLB.
+        private static readonly string[] MonsterSourceBones =
+        {
+            "mixamorig:Hips", "mixamorig:Spine", "mixamorig:Spine1", "mixamorig:Spine2",
+            "mixamorig:Neck", "mixamorig:Head",
+            "mixamorig:LeftShoulder", "mixamorig:LeftArm", "mixamorig:LeftForeArm", "mixamorig:LeftHand",
+            "mixamorig:RightShoulder", "mixamorig:RightArm", "mixamorig:RightForeArm", "mixamorig:RightHand",
+            "mixamorig:LeftUpLeg", "mixamorig:LeftLeg", "mixamorig:LeftFoot",
+            "mixamorig:RightUpLeg", "mixamorig:RightLeg", "mixamorig:RightFoot"
+        };
+
+        private static readonly string[] MonsterTargetBones =
+        {
+            "Root/Hip/Pelvis", "Root/Hip/Waist",
+            "Root/Hip/Waist/Spine01", "Root/Hip/Waist/Spine01/Spine02",
+            "Root/Hip/Waist/Spine01/Spine02/NeckTwist01",
+            "Root/Hip/Waist/Spine01/Spine02/NeckTwist01/NeckTwist02/Head",
+            "Root/Hip/Waist/Spine01/Spine02/L_Clavicle",
+            "Root/Hip/Waist/Spine01/Spine02/L_Clavicle/L_Upperarm",
+            "Root/Hip/Waist/Spine01/Spine02/L_Clavicle/L_Upperarm/L_Forearm",
+            "Root/Hip/Waist/Spine01/Spine02/L_Clavicle/L_Upperarm/L_Forearm/L_Hand",
+            "Root/Hip/Waist/Spine01/Spine02/R_Clavicle",
+            "Root/Hip/Waist/Spine01/Spine02/R_Clavicle/R_Upperarm",
+            "Root/Hip/Waist/Spine01/Spine02/R_Clavicle/R_Upperarm/R_Forearm",
+            "Root/Hip/Waist/Spine01/Spine02/R_Clavicle/R_Upperarm/R_Forearm/R_Hand",
+            "Root/Hip/Pelvis/L_Thigh", "Root/Hip/Pelvis/L_Thigh/L_Calf",
+            "Root/Hip/Pelvis/L_Thigh/L_Calf/L_Foot",
+            "Root/Hip/Pelvis/R_Thigh", "Root/Hip/Pelvis/R_Thigh/R_Calf",
+            "Root/Hip/Pelvis/R_Thigh/R_Calf/R_Foot"
+        };
+
+        private static AnimationClip BakeKeronClip(string fbxPath, string clipName, string outPath, bool loop)
+        {
+            var sourceClip = LoadMonsterClip(fbxPath, clipName);
+            var sourcePrefab = AssetDatabase.LoadAssetAtPath<GameObject>(fbxPath);
+            var targetPrefab = AssetDatabase.LoadAssetAtPath<GameObject>(MonsterModelPath);
+            if (sourceClip == null || sourcePrefab == null || targetPrefab == null) return null;
+
+            var source = Object.Instantiate(sourcePrefab);
+            var target = Object.Instantiate(targetPrefab);
+            source.transform.position = Vector3.zero;
+            target.transform.position = Vector3.zero;
+
+            int count = MonsterSourceBones.Length;
+            var sourceBones = new Transform[count];
+            var targetBones = new Transform[count];
+            var valid = new bool[count];
+            var sourceRest = new Quaternion[count];
+            var targetRest = new Quaternion[count];
+            for (int i = 0; i < count; i++)
+            {
+                sourceBones[i] = FindByName(source.transform, MonsterSourceBones[i]);
+                targetBones[i] = target.transform.Find(MonsterTargetBones[i]);
+                valid[i] = sourceBones[i] != null && targetBones[i] != null;
+                sourceRest[i] = sourceBones[i] != null ? sourceBones[i].localRotation : Quaternion.identity;
+                targetRest[i] = targetBones[i] != null ? targetBones[i].localRotation : Quaternion.identity;
+            }
+
+            const int fps = 30;
+            int frames = Mathf.Max(1, Mathf.CeilToInt(sourceClip.length * fps));
+            var keys = new Keyframe[count, 4][];
+            for (int i = 0; i < count; i++)
+                for (int c = 0; c < 4; c++)
+                    keys[i, c] = new Keyframe[frames + 1];
+
+            for (int f = 0; f <= frames; f++)
+            {
+                float time = Mathf.Min(sourceClip.length, f / (float)fps);
+                sourceClip.SampleAnimation(source, time);
+                for (int i = 0; i < count; i++)
+                {
+                    if (sourceBones[i] == null || targetBones[i] == null) continue;
+                    var delta = Quaternion.Inverse(sourceRest[i]) * sourceBones[i].localRotation;
+                    var rot = targetRest[i] * delta;
+                    keys[i, 0][f] = new Keyframe(time, rot.x);
+                    keys[i, 1][f] = new Keyframe(time, rot.y);
+                    keys[i, 2][f] = new Keyframe(time, rot.z);
+                    keys[i, 3][f] = new Keyframe(time, rot.w);
+                }
+            }
+
+            Object.DestroyImmediate(source);
+            Object.DestroyImmediate(target);
+
+            var clip = AssetDatabase.LoadAssetAtPath<AnimationClip>(outPath);
+            if (clip == null)
+            {
+                clip = new AnimationClip { frameRate = fps };
+                AssetDatabase.CreateAsset(clip, outPath);
+            }
+            foreach (var binding in AnimationUtility.GetCurveBindings(clip))
+                AnimationUtility.SetEditorCurve(clip, binding, null);
+            clip.frameRate = fps;
+
+            string[] components = { "localRotation.x", "localRotation.y", "localRotation.z", "localRotation.w" };
+            for (int i = 0; i < count; i++)
+            {
+                if (!valid[i]) continue;
+                for (int c = 0; c < 4; c++)
+                {
+                    var curve = new AnimationCurve(keys[i, c]);
+                    AnimationUtility.SetEditorCurve(clip,
+                        EditorCurveBinding.FloatCurve(MonsterTargetBones[i], typeof(Transform), components[c]), curve);
+                }
+            }
+
+            var settings = AnimationUtility.GetAnimationClipSettings(clip);
+            settings.loopTime = loop;
+            settings.startTime = 0f;
+            settings.stopTime = sourceClip.length;
+            AnimationUtility.SetAnimationClipSettings(clip, settings);
+            EditorUtility.SetDirty(clip);
+            AssetDatabase.SaveAssets();
+            return clip;
+        }
+
+        private static void BuildMonsterController(AnimationClip walk, AnimationClip attack)
+        {
+            var controller = AssetDatabase.LoadAssetAtPath<UnityEditor.Animations.AnimatorController>(MonsterControllerPath);
+            if (controller != null)
+            {
+                bool upToDate = controller.parameters.Length == 2;
+                if (upToDate)
+                {
+                    foreach (var entry in controller.layers[0].stateMachine.states)
+                    {
+                        var state = entry.state;
+                        if (state.name == "Andando" && state.motion != walk) upToDate = false;
+                        if (state.name == "Atacar" && state.motion != attack) upToDate = false;
+                    }
+                }
+                if (upToDate) return;
+                AssetDatabase.DeleteAsset(MonsterControllerPath);
+            }
+
+            controller = UnityEditor.Animations.AnimatorController.CreateAnimatorControllerAtPath(MonsterControllerPath);
+            controller.AddParameter("Speed", AnimatorControllerParameterType.Float);
+            controller.AddParameter("Attack", AnimatorControllerParameterType.Trigger);
+
+            var machine = controller.layers[0].stateMachine;
+            var idle = machine.AddState("Parado");
+            idle.writeDefaultValues = true;
+
+            var walkState = machine.AddState("Andando");
+            walkState.motion = walk;
+
+            var attackState = machine.AddState("Atacar");
+            if (attack != null) attackState.motion = attack;
+
+            machine.defaultState = idle;
+
+            var idleToWalk = idle.AddTransition(walkState);
+            idleToWalk.hasExitTime = false;
+            idleToWalk.duration = 0.12f;
+            idleToWalk.AddCondition(UnityEditor.Animations.AnimatorConditionMode.Greater, 0.1f, "Speed");
+
+            var walkToIdle = walkState.AddTransition(idle);
+            walkToIdle.hasExitTime = false;
+            walkToIdle.duration = 0.12f;
+            walkToIdle.AddCondition(UnityEditor.Animations.AnimatorConditionMode.Less, 0.1f, "Speed");
+
+            if (attack != null)
+            {
+                var idleToAttack = idle.AddTransition(attackState);
+                idleToAttack.hasExitTime = false;
+                idleToAttack.duration = 0.08f;
+                idleToAttack.AddCondition(UnityEditor.Animations.AnimatorConditionMode.If, 0f, "Attack");
+
+                var walkToAttack = walkState.AddTransition(attackState);
+                walkToAttack.hasExitTime = false;
+                walkToAttack.duration = 0.08f;
+                walkToAttack.AddCondition(UnityEditor.Animations.AnimatorConditionMode.If, 0f, "Attack");
+
+                var attackToIdle = attackState.AddTransition(idle);
+                attackToIdle.hasExitTime = true;
+                attackToIdle.exitTime = 0.92f;
+                attackToIdle.duration = 0.1f;
+            }
+
+            EditorUtility.SetDirty(controller);
+            AssetDatabase.SaveAssets();
+        }
+
         // ----------------------------------------------------------------- monsters
 
         // Troca o visual procedural pelo GLB do Keron, com material toon (contorno
@@ -774,14 +1027,18 @@ namespace Arkon.Editor
         private static void AttachMonsterVisual(Transform visual, float targetHeight)
         {
             var prefab = AssetDatabase.LoadAssetAtPath<GameObject>(MonsterModelPath);
-            if (prefab == null || prefab.GetComponentsInChildren<Renderer>(true).Length == 0)
+            var sourceSkin = prefab != null ? prefab.GetComponentInChildren<SkinnedMeshRenderer>(true) : null;
+            if (prefab == null || sourceSkin == null || sourceSkin.sharedMesh == null)
             {
-                AssetDatabase.ImportAsset(MonsterModelPath, ImportAssetOptions.ForceUpdate);
+                // Primeira importação do glTF pode ainda não ter as malhas quando a cena
+                // é reconstruída; força a importação síncrona antes de instanciar.
+                AssetDatabase.ImportAsset(MonsterModelPath,
+                    ImportAssetOptions.ForceUpdate | ImportAssetOptions.ForceSynchronousImport);
                 prefab = AssetDatabase.LoadAssetAtPath<GameObject>(MonsterModelPath);
             }
             if (prefab == null) return;
 
-            var model = (GameObject)PrefabUtility.InstantiatePrefab(prefab, visual);
+            var model = Object.Instantiate(prefab, visual);
             model.name = "MonstroKeronModel";
             // O GLB olha para -X local; o Visual aponta +Z para o alvo.
             var yaw = Quaternion.Euler(0f, 90f, 0f);
@@ -792,6 +1049,11 @@ namespace Arkon.Editor
             var renderers = model.GetComponentsInChildren<Renderer>(true);
             var material = AssetDatabase.LoadAssetAtPath<Material>(MonsterMaterialPath);
             if (material == null) material = BuildMonsterMaterial(renderers);
+            else
+            {
+                ConfigureMonsterMaterial(material);
+                EditorUtility.SetDirty(material);
+            }
             foreach (var r in renderers)
             {
                 if (material != null) r.sharedMaterial = material;
@@ -799,31 +1061,37 @@ namespace Arkon.Editor
                 r.receiveShadows = true;
             }
 
-            Bounds localBounds = new Bounds(Vector3.zero, Vector3.one);
+            Bounds worldBounds = new Bounds();
             bool hasBounds = false;
             foreach (var r in renderers)
             {
-                Mesh mesh = null;
-                var smr = r as SkinnedMeshRenderer;
-                if (smr != null)
-                {
-                    mesh = smr.sharedMesh;
-                }
-                else
-                {
-                    var filter = r.GetComponent<MeshFilter>();
-                    if (filter != null) mesh = filter.sharedMesh;
-                }
-                if (mesh == null) continue;
-                if (!hasBounds) { localBounds = mesh.bounds; hasBounds = true; }
-                else localBounds.Encapsulate(mesh.bounds);
+                if (!hasBounds) { worldBounds = r.bounds; hasBounds = true; }
+                else worldBounds.Encapsulate(r.bounds);
             }
-            if (!hasBounds || localBounds.size.y < 0.001f) return;
+            // As malhas do glTFast não expõem bounds no editor; usa os bounds do renderer.
+            if (!hasBounds || worldBounds.size.y < 0.001f) return;
 
-            float s = targetHeight / localBounds.size.y;
+            float s = targetHeight / worldBounds.size.y;
             model.transform.localScale = Vector3.one * s;
-            Vector3 rotatedCenter = yaw * (localBounds.center * s);
-            model.transform.localPosition = new Vector3(-rotatedCenter.x, -localBounds.min.y * s, -rotatedCenter.z);
+            Vector3 localCenter = visual.InverseTransformPoint(worldBounds.center);
+            Vector3 localMin = visual.InverseTransformPoint(worldBounds.min);
+            model.transform.localPosition = new Vector3(-localCenter.x * s, -localMin.y * s, -localCenter.z * s);
+
+            foreach (var r in renderers)
+            {
+                var skin = r as SkinnedMeshRenderer;
+                if (skin != null) skin.updateWhenOffscreen = true;
+            }
+
+            // Andar/atacar do Keron: clipes assados do FBX para este rig, sem Avatar.
+            var controller = AssetDatabase.LoadAssetAtPath<RuntimeAnimatorController>(MonsterControllerPath);
+            if (controller != null)
+            {
+                var animator = model.AddComponent<Animator>();
+                animator.runtimeAnimatorController = controller;
+                animator.applyRootMotion = false;
+                animator.cullingMode = AnimatorCullingMode.AlwaysAnimate;
+            }
         }
 
         private static Material BuildMonsterMaterial(Renderer[] renderers)
@@ -841,15 +1109,26 @@ namespace Arkon.Editor
             var mat = new Material(shader) { name = "MonstroKeronToon" };
             mat.SetTexture("_BaseMap", texture);
             mat.SetTexture("_MainTex", texture);
-            mat.SetColor("_BaseColor", new Color(1.35f, 1.35f, 1.35f, 1f));
-            mat.SetColor("_Color", Color.white);
-            mat.SetColor("_OutlineColor", new Color(0.03f, 0.025f, 0.04f, 1f));
-            mat.SetFloat("_OutlineWidth", 0.024f);
-            mat.SetColor("_ShadowTint", new Color(0.55f, 0.60f, 0.78f, 1f));
+            ConfigureMonsterMaterial(mat);
             EnsureDir(MatDir);
             AssetDatabase.CreateAsset(mat, MonsterMaterialPath);
             AssetDatabase.SaveAssets();
             return mat;
+        }
+
+        // Contorno fino e sombra clara: a textura do Keron j� � escura, ent�o o
+        // contorno grosso virava uma silhueta preta estourada na tela.
+        private static void ConfigureMonsterMaterial(Material mat)
+        {
+            var shader = Shader.Find("Arkon/ToonOutline");
+            if (shader != null && mat.shader != shader) mat.shader = shader;
+            mat.SetColor("_BaseColor", new Color(1.5f, 1.5f, 1.55f, 1f));
+            mat.SetColor("_Color", Color.white);
+            mat.SetColor("_OutlineColor", new Color(0.06f, 0.05f, 0.07f, 1f));
+            mat.SetFloat("_OutlineWidth", 0.010f);
+            mat.SetColor("_ShadowTint", new Color(0.72f, 0.74f, 0.84f, 1f));
+            mat.SetColor("_RimColor", new Color(0.08f, 0.06f, 0.03f, 1f));
+            mat.SetFloat("_RimPower", 3.4f);
         }
 
         // ------------------------------------------------------------------ camera
@@ -1431,10 +1710,14 @@ namespace Arkon.Editor
         private static void SetTiling(Renderer r, float tx, float ty)
         {
             if (r == null) return;
-            var mpb = new MaterialPropertyBlock();
-            r.GetPropertyBlock(mpb);
-            mpb.SetVector("_BaseMap_ST", new Vector4(tx, ty, 0f, 0f));
-            r.SetPropertyBlock(mpb);
+            // PropertyBlock não é serializado na cena: em play a textura voltava para
+            // tiling 1,1 e o piso mudava. Instancia o material e grava o tiling nele.
+            var mat = r.material;
+            if (mat == null) return;
+            mat.mainTextureScale = new Vector2(tx, ty);
+            if (mat.HasProperty("_BaseMap")) mat.SetTextureScale("_BaseMap", new Vector2(tx, ty));
+            if (mat.HasProperty("_MainTex")) mat.SetTextureScale("_MainTex", new Vector2(tx, ty));
+            EditorUtility.SetDirty(mat);
         }
 
         private static GameObject CreateBox(Transform parent, string name, Vector3 pos, Vector3 scale, Material mat)

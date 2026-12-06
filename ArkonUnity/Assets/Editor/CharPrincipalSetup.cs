@@ -55,15 +55,15 @@ namespace Arkon.Editor
             var innerAnim = model.GetComponent<Animator>();
             if (innerAnim != null) Object.DestroyImmediate(innerAnim);
 
-            // Escala para ~1.85m de altura com pés no chão (y = 0)
+            // Escala para ~2.0m de altura com pés no chão (y = 0)
             var smr = model.GetComponentInChildren<SkinnedMeshRenderer>(true);
-            float scale = 1.688f;
+            float scale = 1.825f;
             if (smr != null)
             {
                 smr.updateWhenOffscreen = true;
                 Bounds b = smr.bounds;
                 if (b.size.y > 0.01f)
-                    scale = 1.85f / b.size.y;
+                    scale = 2.0f / b.size.y;
             }
             model.transform.localScale = Vector3.one * scale;
             model.transform.localPosition = Vector3.zero;
