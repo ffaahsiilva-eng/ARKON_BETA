@@ -34,14 +34,24 @@ namespace Arkon
 
         private void Awake()
         {
-            _anim = GetComponentInChildren<Animator>(true);
-            var hair = GetComponentInChildren<HairWindPhysics>(true);
-            if (hair != null) _hairPivot = hair.gameObject;
+            EnsureInitialized();
+        }
 
-            foreach (ArmorSlot slot in System.Enum.GetValues(typeof(ArmorSlot)))
+        private void EnsureInitialized()
+        {
+            if (_anim == null) _anim = GetComponentInChildren<Animator>(true);
+            if (_hairPivot == null)
             {
-                _spawned[slot] = new List<GameObject>();
-                _equipped[slot] = false;
+                var hair = GetComponentInChildren<HairWindPhysics>(true);
+                if (hair != null) _hairPivot = hair.gameObject;
+            }
+            if (_spawned.Count == 0)
+            {
+                foreach (ArmorSlot slot in System.Enum.GetValues(typeof(ArmorSlot)))
+                {
+                    _spawned[slot] = new List<GameObject>();
+                    _equipped[slot] = false;
+                }
             }
         }
 
@@ -67,35 +77,37 @@ namespace Arkon
 
         public void Equip(ArmorSlot slot)
         {
+            EnsureInitialized();
             if (IsEquipped(slot)) return;
-            if (_anim == null) _anim = GetComponentInChildren<Animator>(true);
             if (_anim == null || !_anim.isHuman) return;
 
             var list = _spawned[slot];
             switch (slot)
             {
                 case ArmorSlot.Capacete:
-                    AttachPiece(list, "Equip_Capacete", capaceteMesh, HumanBodyBones.Head, new Vector3(0f, 0.065f, 0.005f), Vector3.zero, 0.34f);
+                    // Head bone tem Y=180 relativo ao Visual: -Z local é a FRENTE do rosto
+                    AttachPiece(list, "Equip_Capacete", capaceteMesh, HumanBodyBones.Head, new Vector3(0f, 0.082f, -0.022f), Vector3.zero, 0.39f, new Vector3(1.12f, 1.0f, 1.15f));
                     if (_hairPivot != null) _hairPivot.SetActive(false);
                     break;
 
                 case ArmorSlot.Peitoral:
-                    AttachPiece(list, "Equip_Peitoral", peitoralMesh, HumanBodyBones.Chest, new Vector3(0f, -0.02f, 0.01f), Vector3.zero, 0.48f);
+                    // Chest bone também tem Y=180 relativo ao Visual: -Z local é a FRENTE do peito
+                    AttachPiece(list, "Equip_Peitoral", peitoralMesh, HumanBodyBones.Chest, new Vector3(0f, 0.035f, -0.015f), Vector3.zero, 0.56f, new Vector3(1.26f, 1.05f, 1.24f));
                     break;
 
                 case ArmorSlot.Coxas:
-                    AttachPiece(list, "Equip_Coxa_L", coxaLMesh, HumanBodyBones.LeftUpperLeg, new Vector3(0f, -0.11f, 0f), Vector3.zero, 0.42f);
-                    AttachPiece(list, "Equip_Coxa_R", coxaRMesh, HumanBodyBones.RightUpperLeg, new Vector3(0f, -0.11f, 0f), Vector3.zero, 0.42f);
+                    AttachPiece(list, "Equip_Coxa_L", coxaLMesh, HumanBodyBones.LeftUpperLeg, new Vector3(0f, 0.11f, 0.005f), new Vector3(0f, 180f, 180f), 0.46f, new Vector3(1.28f, 1.05f, 1.25f));
+                    AttachPiece(list, "Equip_Coxa_R", coxaRMesh, HumanBodyBones.RightUpperLeg, new Vector3(0f, 0.11f, 0.005f), new Vector3(0f, 180f, 180f), 0.46f, new Vector3(1.28f, 1.05f, 1.25f));
                     break;
 
                 case ArmorSlot.Botas:
-                    AttachPiece(list, "Equip_Bota_L", botaLMesh, HumanBodyBones.LeftLowerLeg, new Vector3(0f, -0.16f, 0.02f), Vector3.zero, 0.40f);
-                    AttachPiece(list, "Equip_Bota_R", botaRMesh, HumanBodyBones.RightLowerLeg, new Vector3(0f, -0.16f, 0.02f), Vector3.zero, 0.40f);
+                    AttachPiece(list, "Equip_Bota_L", botaLMesh, HumanBodyBones.LeftLowerLeg, new Vector3(0f, 0.22f, 0.028f), new Vector3(0f, 180f, 180f), 0.46f, new Vector3(1.12f, 1.0f, 1.18f));
+                    AttachPiece(list, "Equip_Bota_R", botaRMesh, HumanBodyBones.RightLowerLeg, new Vector3(0f, 0.22f, 0.028f), new Vector3(0f, 180f, 180f), 0.46f, new Vector3(1.12f, 1.0f, 1.18f));
                     break;
 
                 case ArmorSlot.Luvas:
-                    AttachPiece(list, "Equip_Luva_L", luvaLMesh, HumanBodyBones.LeftLowerArm, new Vector3(0f, -0.11f, 0f), new Vector3(0f, 0f, 90f), 0.34f);
-                    AttachPiece(list, "Equip_Luva_R", luvaRMesh, HumanBodyBones.RightLowerArm, new Vector3(0f, -0.11f, 0f), new Vector3(0f, 0f, -90f), 0.34f);
+                    AttachPiece(list, "Equip_Luva_L", luvaLMesh, HumanBodyBones.LeftLowerArm, new Vector3(0f, 0.155f, 0f), new Vector3(0f, 180f, 180f), 0.35f, new Vector3(1.15f, 1.05f, 1.15f));
+                    AttachPiece(list, "Equip_Luva_R", luvaRMesh, HumanBodyBones.RightLowerArm, new Vector3(0f, 0.155f, 0f), new Vector3(0f, 180f, 180f), 0.35f, new Vector3(1.15f, 1.05f, 1.15f));
                     break;
             }
 
@@ -104,11 +116,16 @@ namespace Arkon
 
         public void Unequip(ArmorSlot slot)
         {
+            EnsureInitialized();
             if (!IsEquipped(slot)) return;
             var list = _spawned[slot];
             for (int i = 0; i < list.Count; i++)
             {
-                if (list[i] != null) Destroy(list[i]);
+                if (list[i] != null)
+                {
+                    if (Application.isPlaying) Destroy(list[i]);
+                    else DestroyImmediate(list[i]);
+                }
             }
             list.Clear();
             _equipped[slot] = false;
@@ -117,7 +134,7 @@ namespace Arkon
                 _hairPivot.SetActive(true);
         }
 
-        private void AttachPiece(List<GameObject> list, string goName, Mesh mesh, HumanBodyBones bone, Vector3 localOffset, Vector3 localEuler, float targetWorldHeight)
+        private void AttachPiece(List<GameObject> list, string goName, Mesh mesh, HumanBodyBones bone, Vector3 localOffset, Vector3 localEuler, float targetWorldHeight, Vector3 proportionScale)
         {
             if (mesh == null) return;
             Transform boneT = _anim.GetBoneTransform(bone);
@@ -131,7 +148,7 @@ namespace Arkon
             float boneScale = Mathf.Max(0.01f, boneT.lossyScale.y);
             float meshHeight = Mathf.Max(0.01f, mesh.bounds.size.y);
             float s = (targetWorldHeight / meshHeight) / boneScale;
-            go.transform.localScale = Vector3.one * s;
+            go.transform.localScale = proportionScale * s;
 
             var mf = go.AddComponent<MeshFilter>();
             mf.sharedMesh = mesh;
