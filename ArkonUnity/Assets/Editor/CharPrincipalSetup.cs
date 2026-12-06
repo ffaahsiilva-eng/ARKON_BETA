@@ -47,12 +47,13 @@ namespace Arkon.Editor
             var model = (GameObject)PrefabUtility.InstantiatePrefab(glb, visual);
             model.name = "CharPrincipalModel";
             model.transform.localPosition = Vector3.zero;
-            model.transform.localRotation = Quaternion.identity;
+            // Toes em CharPrincipal.glb apontam -X; +90° em Y alinha a frente para +Z dentro de Visual
+            model.transform.localRotation = Quaternion.Euler(0f, 90f, 0f);
             model.transform.localScale = Vector3.one;
 
-            // Cria Humanoid Avatar na escala 1:1 e rotação 0 para não distorcer altura/direção do Animator
-            var avatar = BuildMixamoAvatar(model);
-            AssetDatabase.CreateAsset(avatar, AvatarPath);
+            // Remove Animator interno se existir; o Animator ficará em Visual (espaço +Z)
+            var innerAnim = model.GetComponent<Animator>();
+            if (innerAnim != null) Object.DestroyImmediate(innerAnim);
 
             // Escala para ~1.85m de altura com pés no chão (y = 0)
             var smr = model.GetComponentInChildren<SkinnedMeshRenderer>(true);
@@ -65,12 +66,14 @@ namespace Arkon.Editor
                     scale = 1.85f / b.size.y;
             }
             model.transform.localScale = Vector3.one * scale;
-            // Toes em CharPrincipal.glb apontam -X; +90° em Y alinha a frente para +Z
-            model.transform.localRotation = Quaternion.Euler(0f, 90f, 0f);
             model.transform.localPosition = Vector3.zero;
 
-            var anim = model.GetComponent<Animator>();
-            if (anim == null) anim = model.AddComponent<Animator>();
+            // Cria Humanoid Avatar a partir de Visual (que está com rotação 0 e modelo olhando +Z)
+            var avatar = BuildMixamoAvatar(visual.gameObject);
+            AssetDatabase.CreateAsset(avatar, AvatarPath);
+
+            var anim = visual.GetComponent<Animator>();
+            if (anim == null) anim = visual.gameObject.AddComponent<Animator>();
             anim.avatar = avatar;
             anim.runtimeAnimatorController = AssetDatabase.LoadAssetAtPath<RuntimeAnimatorController>(ControllerPath);
             anim.applyRootMotion = false;
