@@ -607,6 +607,28 @@ namespace Arkon.Editor
 
             bool hasModel = TryInstantiateCharInicial(visual);
             if (!hasModel) BuildHunterFallback(visual, pal);
+            else
+            {
+                var model = visual.Find("CharInicialModel");
+                if (model != null)
+                {
+                    Arkon.EditorTools.ArkonPlayerRig.EnsureHumanoid(Arkon.EditorTools.ArkonPlayerRig.IdleFbxPath);
+                    Arkon.EditorTools.ArkonPlayerRig.EnsureHumanoid(Arkon.EditorTools.ArkonPlayerRig.WalkFbxPath);
+
+                    var idleClip = Arkon.EditorTools.ArkonPlayerRig.LoadClip(Arkon.EditorTools.ArkonPlayerRig.IdleFbxPath);
+                    var walkClip = Arkon.EditorTools.ArkonPlayerRig.LoadClip(Arkon.EditorTools.ArkonPlayerRig.WalkFbxPath);
+                    if (idleClip != null)
+                    {
+                        var prefab = AssetDatabase.LoadAssetAtPath<GameObject>(PlayerModelPath);
+                        var animator = Arkon.EditorTools.ArkonPlayerRig.Attach(model.gameObject, prefab, model.localRotation, idleClip, walkClip);
+
+                        var driver = root.AddComponent<PlayerAnimationDriver>();
+                        driver.visualRoot = visual;
+                        driver.speedParameter = Arkon.EditorTools.ArkonPlayerRig.SpeedParam;
+                        driver.enabled = animator != null;
+                    }
+                }
+            }
 
             CreateGroundShadow(visual, 0.9f, pal);
 

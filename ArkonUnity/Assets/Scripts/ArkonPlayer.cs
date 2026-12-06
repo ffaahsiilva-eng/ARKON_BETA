@@ -26,6 +26,8 @@ namespace Arkon
 
         public Vector3 AimDirection { get; private set; } = Vector3.forward;
         public bool IsDead => _dead;
+        /// Velocidade horizontal real do CharacterController (m/s), usada pela animação.
+        public float PlanarSpeed { get; private set; }
 
         private void Start()
         {
@@ -116,21 +118,14 @@ namespace Arkon
                     Vector3 camRight = Vector3.ProjectOnPlane(_cam.transform.right, Vector3.up).normalized;
                     Vector3 dir = (camFwd * v + camRight * h).normalized;
                     move = dir * moveSpeed;
-
-                    if (visualRoot != null)
-                    {
-                        float bob = Mathf.Abs(Mathf.Sin(Time.time * 12f)) * 0.06f;
-                        visualRoot.localPosition = new Vector3(0f, bob, 0f);
-                    }
-                }
-                else if (visualRoot != null)
-                {
-                    visualRoot.localPosition = Vector3.zero;
                 }
             }
 
             move.y = -4f;
             _cc.Move(move * Time.deltaTime);
+            Vector3 planarVelocity = _cc.velocity;
+            planarVelocity.y = 0f;
+            PlanarSpeed = planarVelocity.magnitude;
         }
 
         public bool TryConsumeEnergy(float amount)
