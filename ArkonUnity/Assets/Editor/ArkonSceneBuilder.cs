@@ -12,6 +12,42 @@ namespace Arkon.Editor
         private const string TexDir = "Assets/Textures";
         private const string MatDir = "Assets/Materials";
         private const string ScenePath = "Assets/Scenes/ArkonMain.unity";
+        private const string PlayerModelPath = "Assets/Models/CharInicial.glb";
+
+        [InitializeOnLoadMethod]
+        private static void SchedulePlayerModelSync()
+        {
+            EditorApplication.delayCall += SyncPlayerModelIfPlaceholder;
+        }
+
+        private static void SyncPlayerModelIfPlaceholder()
+        {
+            if (EditorApplication.isPlayingOrWillChangePlaymode) return;
+            var activeScene = EditorSceneManager.GetActiveScene();
+            if (!activeScene.IsValid() || activeScene.path != ScenePath) return;
+
+            var player = GameObject.Find("Player");
+            if (player == null) return;
+            var visual = player.transform.Find("Visual");
+            if (visual == null || visual.Find("Coat") == null) return;
+
+            var oldChildren = new GameObject[visual.childCount];
+            for (int i = 0; i < visual.childCount; i++)
+                oldChildren[i] = visual.GetChild(i).gameObject;
+
+            if (!TryInstantiateCharInicial(visual))
+            {
+                Debug.LogError("[ArkonSceneBuilder] Could not load " + PlayerModelPath + " to replace placeholder player.");
+                return;
+            }
+
+            foreach (var child in oldChildren)
+                Object.DestroyImmediate(child);
+
+            EditorSceneManager.MarkSceneDirty(activeScene);
+            EditorSceneManager.SaveScene(activeScene);
+            Debug.Log("[ArkonSceneBuilder] Replaced placeholder player with CharInicial.glb in " + ScenePath);
+        }
 
         [MenuItem("Arkon/Rebuild Exact Scene")]
         public static void BuildAll()
@@ -152,32 +188,7 @@ namespace Arkon.Editor
             var visual = new GameObject("Visual");
             visual.transform.SetParent(root.transform, false);
 
-            var glbPrefab = AssetDatabase.LoadAssetAtPath<GameObject>("Assets/Models/CharInicial.glb");
-            if (glbPrefab != null)
-            {
-                var model = (GameObject)PrefabUtility.InstantiatePrefab(glbPrefab, visual.transform);
-                model.name = "CharInicialModel";
-                model.transform.localPosition = Vector3.zero;
-                model.transform.localRotation = Quaternion.identity;
-
-                // Normaliza altura para ~1.85m e apoia os pés em y = 0
-                var renderers = model.GetComponentsInChildren<Renderer>();
-                if (renderers.Length > 0)
-                {
-                    Bounds b = renderers[0].bounds;
-                    for (int i = 1; i < renderers.Length; i++) b.Encapsulate(renderers[i].bounds);
-                    if (b.size.y > 0.001f)
-                    {
-                        float scaleFactor = 1.85f / b.size.y;
-                        model.transform.localScale = Vector3.one * scaleFactor;
-                        // Recalcula após escalar para encostar no chão
-                        Bounds b2 = renderers[0].bounds;
-                        for (int i = 1; i < renderers.Length; i++) b2.Encapsulate(renderers[i].bounds);
-                        model.transform.position += new Vector3(0f, -b2.min.y, 0f);
-                    }
-                }
-            }
-            else
+            if (!TryInstantiateCharInicial(visual.transform))
             {
                 Material coatMat = CreateColorMat("PlayerCoatMat", toon, new Color(0.45f, 0.42f, 0.39f), 0.024f);
                 Material capeMat = CreateColorMat("PlayerCapeMat", toon, new Color(0.35f, 0.32f, 0.29f), 0.024f);
@@ -207,6 +218,42 @@ namespace Arkon.Editor
             combat.hud = hud;
 
             return root;
+        }
+
+        private static bool TryInstantiateCharInicial(Transform visual)
+        {
+            var glbPrefab = AssetDatabase.LoadAssetAtPath<GameObject>(PlayerModelPath);
+            if (glbPrefab == null || glbPrefab.GetComponentsInChildren<Renderer>(true).Length == 0)
+            {
+                AssetDatabase.ImportAsset(PlayerModelPath, ImportAssetOptions.ForceUpdate);
+                glbPrefab = AssetDatabase.LoadAssetAtPath<GameObject>(PlayerModelPath);
+            }
+
+            if (glbPrefab == null) return false;
+
+            var model = (GameObject)PrefabUtility.InstantiatePrefab(glbPrefab, visual);
+            model.name = "CharInicialModel";
+            model.transform.localPosition = Vector3.zero;
+            model.transform.localRotation = Quaternion.identity;
+
+            // Normaliza altura para ~1.85m e apoia os pés em y = 0 relativo ao visual
+            var renderers = model.GetComponentsInChildren<Renderer>();
+            if (renderers.Length > 0)
+            {
+                Bounds b = renderers[0].bounds;
+                for (int i = 1; i < renderers.Length; i++) b.Encapsulate(renderers[i].bounds);
+                if (b.size.y > 0.001f)
+                {
+                    float scaleFactor = 1.85f / b.size.y;
+                    model.transform.localScale = Vector3.one * scaleFactor;
+                    // Recalcula após escalar para encostar no chão
+                    Bounds b2 = renderers[0].bounds;
+                    for (int i = 1; i < renderers.Length; i++) b2.Encapsulate(renderers[i].bounds);
+                    model.transform.position += new Vector3(0f, visual.position.y - b2.min.y, 0f);
+                }
+            }
+
+            return true;
         }
 
         private static GameObject BuildEnemy(EnemyKind kind, Vector3 pos, Shader toon)
