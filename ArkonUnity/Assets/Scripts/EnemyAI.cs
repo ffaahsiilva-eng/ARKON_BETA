@@ -19,6 +19,19 @@ namespace Arkon
         public GameObject hpBarRoot;
         public GameObject alertIcon;
 
+        // Animador do modelo (Parado/Alerta/Andando/Ataque). Opcional: sem ele o
+        // monstro continua se movendo e atacando, só sem animação.
+        public Animator animator;
+        // Duração das animações de alerta e ataque; o setup grava os valores reais.
+        public float alertDuration = 2.2f;
+        public float attackDuration = 1.7f;
+        // Folga do golpe: o dano só entra se o jogador ainda estiver perto quando
+        // o braço desce.
+        public float attackReach = 1.2f;
+        // Ponto do golpe dentro da animação (0..1): o dano conta quando o braço
+        // ataca, pouco antes do fim do clipe.
+        public float attackHitFraction = 0.78f;
+
         private ArkonPlayer _player;
         private CharacterController _cc;
         private Camera _cam;
@@ -26,6 +39,10 @@ namespace Arkon
         private bool _aggro;
         private float _attackCooldown = 0.8f;
         private float _alertTimer;
+        private float _alertAnimTimer;
+        private float _attackAnimTimer;
+        private float _attackHitTimer;
+        private bool _attackPending;
         private Vector3 _knockbackVel;
         private Vector3 _hpFillScale = new Vector3(1f, 0.085f, 1f);
 
@@ -78,31 +95,58 @@ namespace Arkon
                 _patrolWaitTimer = 0f;
                 if (alertIcon != null) alertIcon.SetActive(true);
                 if (hpBarRoot != null) hpBarRoot.SetActive(true);
+                BeginAlert();
             }
             else if (_aggro && dist > aggroRange * 2.1f)
             {
                 // Perdeu o jogador: volta a rondar de onde parou.
                 _aggro = false;
                 _patrolWaitTimer = 0.4f;
+                _alertAnimTimer = 0f;
+                _attackAnimTimer = 0f;
+                _attackPending = false;
             }
 
             Vector3 move = _knockbackVel;
             _knockbackVel = Vector3.Lerp(_knockbackVel, Vector3.zero, 1f - Mathf.Exp(-10f * Time.deltaTime));
 
-            if (_aggro)
-            {
-                Vector3 dir = dist > 0.01f ? toPlayer / dist : Vector3.forward;
-                if (visualRoot != null)
-                    visualRoot.rotation = Quaternion.LookRotation(dir, Vector3.up);
+            Vector3 dir = dist > 0.01f ? toPlayer / dist : Vector3.forward;
 
+            if (_alertAnimTimer > 0f)
+            {
+                // Detecção: para, encara o jogador e toca a animação de alerta
+                // antes de partir para cima.
+                _alertAnimTimer = Mathf.Max(0f, _alertAnimTimer - Time.deltaTime);
+                FaceTo(dir, 0f);
+            }
+            else if (_attackAnimTimer > 0f)
+            {
+                // Golpe: o dano entra no instante em que o braço desce, não no fim
+                // do clipe, e só se o jogador ainda estiver no alcance.
+                _attackAnimTimer = Mathf.Max(0f, _attackAnimTimer - Time.deltaTime);
+                FaceTo(dir, 0f);
+                if (_attackPending)
+                {
+                    _attackHitTimer -= Time.deltaTime;
+                    if (_attackHitTimer <= 0f)
+                    {
+                        _attackPending = false;
+                        if (dist <= attackRange * attackReach)
+                            _player.TakeDamage(damage);
+                    }
+                }
+            }
+            else if (_aggro)
+            {
                 if (dist > attackRange)
                 {
                     move += dir * moveSpeed;
+                    FaceTo(dir, 0f);
                 }
-                else if (_attackCooldown <= 0f)
+                else
                 {
-                    _attackCooldown = 1.15f;
-                    _player.TakeDamage(damage);
+                    FaceTo(dir, 0f);
+                    if (_attackCooldown <= 0f) BeginAttack();
                 }
             }
             else
@@ -112,6 +156,37 @@ namespace Arkon
 
             move.y = -4f;
             if (_cc != null) _cc.Move(move * Time.deltaTime);
+
+            if (animator != null)
+            {
+                float planar = new Vector3(move.x, 0f, move.z).magnitude;
+                animator.SetFloat("Speed", planar > 0.1f ? 1f : 0f);
+            }
+        }
+
+        private void FaceTo(Vector3 dir, float sharpness)
+        {
+            if (visualRoot == null || dir.sqrMagnitude < 0.0001f) return;
+            visualRoot.rotation = sharpness <= 0f
+                ? Quaternion.LookRotation(dir, Vector3.up)
+                : Quaternion.Slerp(visualRoot.rotation, Quaternion.LookRotation(dir, Vector3.up), sharpness * Time.deltaTime);
+        }
+
+        private void BeginAlert()
+        {
+            _alertAnimTimer = Mathf.Max(0f, alertDuration);
+            _attackAnimTimer = 0f;
+            _attackPending = false;
+            if (animator != null) animator.SetTrigger("Alert");
+        }
+
+        private void BeginAttack()
+        {
+            _attackAnimTimer = Mathf.Max(0.1f, attackDuration);
+            _attackHitTimer = _attackAnimTimer * Mathf.Clamp(attackHitFraction, 0.1f, 0.98f);
+            _attackPending = true;
+            _attackCooldown = attackDuration + 0.35f;
+            if (animator != null) animator.SetTrigger("Attack");
         }
 
         public void TakeDamage(float amount, Vector3 sourcePos, float knockback)

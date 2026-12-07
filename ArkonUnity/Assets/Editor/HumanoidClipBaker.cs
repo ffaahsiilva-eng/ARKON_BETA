@@ -19,7 +19,8 @@ namespace Arkon.Editor
             string outPath,
             bool loop,
             int frameRate,
-            bool useTargetAvatar = false)
+            bool useTargetAvatar = false,
+            bool keepRootMotion = false)
         {
             var prefab = AssetDatabase.LoadAssetAtPath<GameObject>(targetModelPath);
             if (sourceClip == null || prefab == null) return null;
@@ -67,6 +68,29 @@ namespace Arkon.Editor
                 {
                     rotSamples[i][f] = bones[i].localRotation;
                     posSamples[i][f] = bones[i].localPosition;
+                }
+            }
+
+            // O clipe Mixamo carrega a translação do quadril (anda para frente).
+            // O Animator em runtime não usa root motion, então essa translação
+            // viraria um deslize e um "salto" a cada loop: mantém só o balanço
+            // vertical e zera o deslocamento horizontal.
+            if (!keepRootMotion)
+            {
+                int hips = -1;
+                for (int i = 0; i < bones.Count; i++)
+                    if (bones[i].name.EndsWith("Hips")) { hips = i; break; }
+
+                if (hips >= 0)
+                {
+                    Vector3 first = posSamples[hips][0];
+                    for (int f = 1; f <= frames; f++)
+                    {
+                        Vector3 p = posSamples[hips][f];
+                        p.x = first.x;
+                        p.z = first.z;
+                        posSamples[hips][f] = p;
+                    }
                 }
             }
 

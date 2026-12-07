@@ -1,4 +1,4 @@
-﻿using System.Collections.Generic;
+using System.Collections.Generic;
 using System.IO;
 using UnityEditor;
 using UnityEditor.SceneManagement;
@@ -21,8 +21,6 @@ namespace Arkon.Editor
         private const string LampModelPath = "Assets/Models/PosteRua.glb";
         private const string LampMaterialPath = "Assets/Materials/PosteRuaToon.mat";
         private const float LampHeight = 2.62f;
-        private const string MonsterModelPath = "Assets/Models/MonstroKeron.glb";
-        private const string MonsterMaterialPath = "Assets/Materials/MonstroKeronToon.mat";
 
         private static Shader LitShader => Shader.Find("Universal Render Pipeline/Lit");
         private static Shader UnlitShader => Shader.Find("Universal Render Pipeline/Unlit");
@@ -907,9 +905,19 @@ namespace Arkon.Editor
                 ai.maxHp = 85f; ai.hp = 85f; ai.moveSpeed = 2.4f; ai.damage = 10f; ai.aggroRange = 3.8f;
             }
 
-            // Todos os monstros usam o Keron no mesmo tamanho, com visual cartoon.
-            visualHeight = 1.8f;
-            AttachMonsterVisual(visual, visualHeight);
+            // Todos os monstros usam o Ch30 no mesmo tamanho, com o mesmo Animator.
+            visualHeight = MonsterCh30Setup.VisualHeight;
+            var monsterController = AssetDatabase.LoadAssetAtPath<RuntimeAnimatorController>(MonsterCh30Setup.ControllerPath);
+            var monsterAnimator = MonsterCh30Setup.AttachVisual(visual, visualHeight, monsterController);
+            if (monsterAnimator != null)
+            {
+                ai.animator = monsterAnimator;
+                ai.alertDuration = MonsterCh30Setup.AlertLength;
+                ai.attackDuration = MonsterCh30Setup.AttackLength;
+                ai.attackHitFraction = 0.78f;
+                ai.moveSpeed = MonsterCh30Setup.WalkSpeed;
+                ai.patrolSpeed = MonsterCh30Setup.WalkSpeed;
+            }
 
             CreateGroundShadow(visual, visualHeight * 0.62f, pal);
 
@@ -951,114 +959,6 @@ namespace Arkon.Editor
             return root;
         }
 
-        // ----------------------------------------------------------------- monsters
-
-        // Troca o visual procedural pelo GLB do Keron, com material toon (contorno
-        // escuro e sombreamento em degraus) e os pÃ©s assentados em y = 0.
-        private static void AttachMonsterVisual(Transform visual, float targetHeight)
-        {
-            var prefab = AssetDatabase.LoadAssetAtPath<GameObject>(MonsterModelPath);
-            var sourceSkin = prefab != null ? prefab.GetComponentInChildren<SkinnedMeshRenderer>(true) : null;
-            if (prefab == null || sourceSkin == null || sourceSkin.sharedMesh == null)
-            {
-                // Primeira importaÃ§Ã£o do glTF pode ainda nÃ£o ter as malhas quando a cena
-                // Ã© reconstruÃ­da; forÃ§a a importaÃ§Ã£o sÃ­ncrona antes de instanciar.
-                AssetDatabase.ImportAsset(MonsterModelPath,
-                    ImportAssetOptions.ForceUpdate | ImportAssetOptions.ForceSynchronousImport);
-                prefab = AssetDatabase.LoadAssetAtPath<GameObject>(MonsterModelPath);
-            }
-            if (prefab == null) return;
-
-            var model = Object.Instantiate(prefab, visual);
-            model.name = "MonstroKeronModel";
-            // O GLB olha para -X local; o Visual aponta +Z para o alvo.
-            var yaw = Quaternion.Euler(0f, 90f, 0f);
-            model.transform.localRotation = yaw;
-            model.transform.localPosition = Vector3.zero;
-            model.transform.localScale = Vector3.one;
-
-            var renderers = model.GetComponentsInChildren<Renderer>(true);
-            var material = AssetDatabase.LoadAssetAtPath<Material>(MonsterMaterialPath);
-            if (material == null) material = BuildMonsterMaterial(renderers);
-            else
-            {
-                ConfigureMonsterMaterial(material);
-                EditorUtility.SetDirty(material);
-            }
-            foreach (var r in renderers)
-            {
-                if (material != null) r.sharedMaterial = material;
-                r.shadowCastingMode = ShadowCastingMode.On;
-                r.receiveShadows = true;
-            }
-
-            Bounds worldBounds = new Bounds();
-            bool hasBounds = false;
-            foreach (var r in renderers)
-            {
-                if (!hasBounds) { worldBounds = r.bounds; hasBounds = true; }
-                else worldBounds.Encapsulate(r.bounds);
-            }
-            // As malhas do glTFast nÃ£o expÃµem bounds no editor; usa os bounds do renderer.
-            if (!hasBounds || worldBounds.size.y < 0.001f) return;
-
-            float s = targetHeight / worldBounds.size.y;
-            model.transform.localScale = Vector3.one * s;
-            Vector3 localCenter = visual.InverseTransformPoint(worldBounds.center);
-            Vector3 localMin = visual.InverseTransformPoint(worldBounds.min);
-            model.transform.localPosition = new Vector3(-localCenter.x * s, -localMin.y * s, -localCenter.z * s);
-
-            foreach (var r in renderers)
-            {
-                var skin = r as SkinnedMeshRenderer;
-                if (skin != null) skin.updateWhenOffscreen = true;
-            }
-
-            // Sem animação por enquanto: os monstros ficam na pose de repouso do GLB.
-            var animator = model.GetComponent<Animator>();
-            if (animator != null) Object.DestroyImmediate(animator);
-        }
-
-        private static Material BuildMonsterMaterial(Renderer[] renderers)
-        {
-            var shader = Shader.Find("Arkon/ToonOutline");
-            if (shader == null) return null;
-
-            Texture texture = null;
-            foreach (var r in renderers)
-            {
-                if (r.sharedMaterial != null && r.sharedMaterial.mainTexture != null)
-                    texture = r.sharedMaterial.mainTexture;
-            }
-
-            var mat = new Material(shader) { name = "MonstroKeronToon" };
-            mat.SetTexture("_BaseMap", texture);
-            mat.SetTexture("_MainTex", texture);
-            ConfigureMonsterMaterial(mat);
-            EnsureDir(MatDir);
-            AssetDatabase.CreateAsset(mat, MonsterMaterialPath);
-            AssetDatabase.SaveAssets();
-            return mat;
-        }
-
-        // Contorno fino e sombra clara: a textura do Keron jï¿½ ï¿½ escura, entï¿½o o
-        // contorno grosso virava uma silhueta preta estourada na tela.
-        private static void ConfigureMonsterMaterial(Material mat)
-        {
-            var shader = Shader.Find("Arkon/ToonOutline");
-            if (shader != null && mat.shader != shader) mat.shader = shader;
-            mat.SetColor("_BaseColor", new Color(1.5f, 1.5f, 1.55f, 1f));
-            mat.SetColor("_Color", Color.white);
-            mat.SetColor("_OutlineColor", new Color(0.06f, 0.05f, 0.07f, 1f));
-            mat.SetFloat("_OutlineWidth", 0.010f);
-            mat.SetColor("_ShadowTint", new Color(0.72f, 0.74f, 0.84f, 1f));
-            mat.SetColor("_RimColor", new Color(0.08f, 0.06f, 0.03f, 1f));
-            mat.SetFloat("_RimPower", 3.4f);
-            // A textura do Keron é escura (média ~0.14): o tom escuro com sombra
-            // clara é o que dá o volume do monstro sem estourar.
-            mat.SetColor("_Emission", new Color(0.008f, 0.006f, 0.010f, 1f));
-            mat.SetFloat("_Saturation", 1.15f);
-        }
 
         // ------------------------------------------------------------------ camera
 
