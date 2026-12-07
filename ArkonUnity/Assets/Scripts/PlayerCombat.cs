@@ -58,6 +58,8 @@ namespace Arkon
             if (hud != null)
                 hud.UpdateDespertar(_despertarActive, _despertarTimer, _despertarCooldown);
 
+            if (InventoryUI.BlockingInput) return;
+
             // DESPERTAR (Q ou R)
             if (Input.GetKeyDown(KeyCode.Q) || Input.GetKeyDown(KeyCode.R))
                 TriggerDespertar();

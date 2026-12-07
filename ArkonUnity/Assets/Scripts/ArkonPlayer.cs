@@ -74,6 +74,14 @@ namespace Arkon
         {
             _dashCooldown = Mathf.Max(0f, _dashCooldown - Time.deltaTime);
 
+            // Inventário aberto: segura o personagem no lugar, só aplica gravidade.
+            if (InventoryUI.BlockingInput)
+            {
+                if (_cc != null) _cc.Move(new Vector3(0f, -4f, 0f) * Time.deltaTime);
+                PlanarSpeed = 0f;
+                return;
+            }
+
             float h = Input.GetAxisRaw("Horizontal");
             float v = Input.GetAxisRaw("Vertical");
             Vector3 inputDir = Vector3.zero;
@@ -125,6 +133,18 @@ namespace Arkon
             energy = Mathf.Max(0f, energy - amount);
             if (hud != null) hud.UpdateBars(energy, maxEnergy, hp, maxHp);
             return true;
+        }
+
+        public void Heal(float amount)
+        {
+            hp = Mathf.Min(maxHp, hp + Mathf.Max(0f, amount));
+            if (hud != null) hud.UpdateBars(energy, maxEnergy, hp, maxHp);
+        }
+
+        public void RestoreEnergy(float amount)
+        {
+            energy = Mathf.Min(maxEnergy, energy + Mathf.Max(0f, amount));
+            if (hud != null) hud.UpdateBars(energy, maxEnergy, hp, maxHp);
         }
 
         public void TakeDamage(float amount)

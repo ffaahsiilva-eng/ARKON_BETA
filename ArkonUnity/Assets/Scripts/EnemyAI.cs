@@ -23,15 +23,22 @@ namespace Arkon
         private CharacterController _cc;
         private Camera _cam;
         private Animator _animator;
-        private Renderer[] _renderers;
-        private Color[] _origColors;
-        private Color[] _origEmission;
 
         private bool _aggro;
         private float _attackCooldown = 0.8f;
-        private float _hitFlashTimer;
         private float _alertTimer;
         private Vector3 _knockbackVel;
+        private Vector3 _hpFillScale = new Vector3(1f, 0.085f, 1f);
+
+        // Ronda: o monstro caminha entre pontos até o jogador entrar no raio de agressão.
+        public Vector3[] patrolPoints;
+        public float patrolSpeed = 1.15f;
+        public float patrolWait = 1.4f;
+        private int _patrolIndex;
+        private float _patrolWaitTimer;
+        private float _patrolStuckTimer;
+        private Vector3 _patrolLastPos;
+        private float _walkSpeed = 2.2f;
 
         private void Start()
         {
@@ -42,18 +49,10 @@ namespace Arkon
             if (visualRoot != null)
             {
                 _animator = visualRoot.GetComponentInChildren<Animator>(true);
-                _renderers = visualRoot.GetComponentsInChildren<Renderer>();
-                _origColors = new Color[_renderers.Length];
-                _origEmission = new Color[_renderers.Length];
-                for (int i = 0; i < _renderers.Length; i++)
-                {
-                    var mat = _renderers[i].material;
-                    if (mat.HasProperty("_Color")) _origColors[i] = mat.color;
-                    if (mat.HasProperty("_Emission")) _origEmission[i] = mat.GetColor("_Emission");
-                }
             }
             if (alertIcon != null) alertIcon.SetActive(false);
             if (hpBarRoot != null) hpBarRoot.SetActive(false);
+            if (hpBarFill != null) _hpFillScale = hpBarFill.localScale;
         }
 
         private void Update()
@@ -74,8 +73,6 @@ namespace Arkon
                 if (alertIcon != null) alertIcon.transform.rotation = _cam.transform.rotation;
             }
 
-            UpdateHitFlash();
-
             Vector3 toPlayer = _player.transform.position - transform.position;
             toPlayer.y = 0f;
             float dist = toPlayer.magnitude;
@@ -84,8 +81,15 @@ namespace Arkon
             {
                 _aggro = true;
                 _alertTimer = 1.1f;
+                _patrolWaitTimer = 0f;
                 if (alertIcon != null) alertIcon.SetActive(true);
                 if (hpBarRoot != null) hpBarRoot.SetActive(true);
+            }
+            else if (_aggro && dist > aggroRange * 2.1f)
+            {
+                // Perdeu o jogador: volta a rondar de onde parou.
+                _aggro = false;
+                _patrolWaitTimer = 0.4f;
             }
 
             Vector3 move = _knockbackVel;
@@ -104,6 +108,7 @@ namespace Arkon
                 {
                     move += dir * moveSpeed;
                     walking = true;
+                    _walkSpeed = moveSpeed;
                 }
                 else if (_attackCooldown <= 0f)
                 {
@@ -117,6 +122,10 @@ namespace Arkon
                     _player.TakeDamage(damage);
                 }
             }
+            else
+            {
+                PatrolStep(ref move, ref walking);
+            }
 
             UpdateAnimation(walking, attacked);
 
@@ -128,7 +137,6 @@ namespace Arkon
         {
             hp -= amount;
             _aggro = true;
-            _hitFlashTimer = 0.14f;
             if (hpBarRoot != null) hpBarRoot.SetActive(true);
 
             Vector3 kb = transform.position - sourcePos;
@@ -142,8 +150,9 @@ namespace Arkon
             if (hpBarFill != null)
             {
                 float pct = Mathf.Clamp01(hp / maxHp);
-                hpBarFill.localScale = new Vector3(pct, 1f, 1f);
-                hpBarFill.localPosition = new Vector3((pct - 1f) * 0.5f, 0f, -0.01f);
+                // A escala original da barra (fina) é preservada; só a largura encolhe.
+                hpBarFill.localScale = new Vector3(_hpFillScale.x * pct, _hpFillScale.y, _hpFillScale.z);
+                hpBarFill.localPosition = new Vector3((pct - 1f) * _hpFillScale.x * 0.5f, 0f, -0.012f);
             }
 
             if (hp <= 0f)
@@ -156,33 +165,52 @@ namespace Arkon
 
             _animator.SetFloat("Speed", walking ? 1f : 0f);
             if (attacking) return;
-            // O clipe de andar tem passo fixo; acerta a cadência pela velocidade do monstro.
-            _animator.speed = walking ? Mathf.Clamp(moveSpeed / 2.2f, 0.75f, 1.5f) : 1f;
+            // O clipe de andar tem passo fixo; acerta a cadência pela velocidade real.
+            _animator.speed = walking ? Mathf.Clamp(_walkSpeed / 2.2f, 0.55f, 1.5f) : 1f;
         }
 
-        private void UpdateHitFlash()
+        // Ronda normal: caminha até o próximo ponto, para um instante e segue.
+        // Se ficar preso em um canto, pula o ponto para não travar a rota.
+        private void PatrolStep(ref Vector3 move, ref bool walking)
         {
-            if (_renderers == null) return;
-            if (_hitFlashTimer > 0f)
+            if (patrolPoints == null || patrolPoints.Length == 0) return;
+
+            if (_patrolWaitTimer > 0f)
             {
-                _hitFlashTimer -= Time.deltaTime;
-                foreach (var r in _renderers)
-                {
-                    if (r.material.HasProperty("_Color"))
-                        r.material.color = Color.white;
-                    // O material toon não muda com _Color: o flash vem da emissão.
-                    if (r.material.HasProperty("_Emission"))
-                        r.material.SetColor("_Emission", new Color(0.55f, 0.5f, 0.45f, 1f));
-                }
+                _patrolWaitTimer -= Time.deltaTime;
+                return;
             }
-            else
+
+            Vector3 target = patrolPoints[_patrolIndex % patrolPoints.Length];
+            Vector3 delta = target - transform.position;
+            delta.y = 0f;
+            float d = delta.magnitude;
+            if (d < 0.35f)
             {
-                for (int i = 0; i < _renderers.Length; i++)
+                _patrolIndex = (_patrolIndex + 1) % patrolPoints.Length;
+                _patrolWaitTimer = patrolWait;
+                _patrolStuckTimer = 0f;
+                return;
+            }
+
+            Vector3 dir = delta / d;
+            if (visualRoot != null)
+                visualRoot.rotation = Quaternion.Slerp(visualRoot.rotation, Quaternion.LookRotation(dir, Vector3.up), 6f * Time.deltaTime);
+
+            move += dir * patrolSpeed;
+            walking = true;
+            _walkSpeed = patrolSpeed;
+
+            _patrolStuckTimer += Time.deltaTime;
+            if (_patrolStuckTimer > 2.2f)
+            {
+                if ((transform.position - _patrolLastPos).sqrMagnitude < 0.05f)
                 {
-                    var mat = _renderers[i].material;
-                    if (mat.HasProperty("_Color")) mat.color = _origColors[i];
-                    if (mat.HasProperty("_Emission")) mat.SetColor("_Emission", _origEmission[i]);
+                    _patrolIndex = (_patrolIndex + 1) % patrolPoints.Length;
+                    _patrolWaitTimer = 0.3f;
                 }
+                _patrolStuckTimer = 0f;
+                _patrolLastPos = transform.position;
             }
         }
     }

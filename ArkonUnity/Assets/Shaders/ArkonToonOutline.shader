@@ -12,6 +12,11 @@ Shader "Arkon/ToonOutline"
         _Emission ("Emission", Color) = (0,0,0,0)
         _RimColor ("Rim Color", Color) = (0,0,0,1)
         _RimPower ("Rim Power", Range(0.5, 8.0)) = 3.0
+        // Vidro/luz: as áreas claras da textura viram uma cor quente emissiva.
+        _GlowTint ("Glow Tint", Color) = (0,0,0,1)
+        _GlowStart ("Glow Start", Range(0.0, 1.0)) = 0.72
+        _GlowBoost ("Glow Boost", Range(0.0, 4.0)) = 0.0
+        _Saturation ("Saturation", Range(0.0, 2.5)) = 1.0
     }
 
     // SubShader 1: Universal Render Pipeline (URP)
@@ -61,6 +66,10 @@ Shader "Arkon/ToonOutline"
                 half4 _Emission;
                 half4 _RimColor;
                 float _RimPower;
+                half4 _GlowTint;
+                float _GlowStart;
+                float _GlowBoost;
+                float _Saturation;
             CBUFFER_END
 
             Varyings vert(Attributes IN)
@@ -79,6 +88,10 @@ Shader "Arkon/ToonOutline"
             {
                 half4 tex = SAMPLE_TEXTURE2D(_MainTex, sampler_MainTex, IN.uv) * _Color;
                 float3 normal = normalize(IN.worldNormal);
+
+                // Saturação opcional: personagens em cartoon pedem cor mais viva.
+                half lum = dot(tex.rgb, half3(0.299, 0.587, 0.114));
+                tex.rgb = lerp(half3(lum, lum, lum), tex.rgb, _Saturation);
 
                 Light mainLight = GetMainLight();
                 float ndotl = dot(normal, mainLight.direction);
@@ -100,6 +113,12 @@ Shader "Arkon/ToonOutline"
                 float3 viewDir = normalize(GetWorldSpaceViewDir(IN.worldPos));
                 float rim = pow(1.0 - saturate(dot(normal, viewDir)), max(0.5, _RimPower));
                 half3 finalCol = lit + ambient + _Emission.rgb + _RimColor.rgb * rim;
+
+                // Vidro do lampião: trechos claros da textura recebem a cor da luz,
+                // com brilho acima de 1 para o bloom desenhar o halo amarelo.
+                float texLum = dot(tex.rgb, float3(0.299, 0.587, 0.114));
+                float glow = smoothstep(_GlowStart, 1.0, texLum) * saturate(_GlowBoost);
+                finalCol = lerp(finalCol, _GlowTint.rgb * max(1.0, _GlowBoost), glow);
                 return half4(finalCol, 1.0);
             }
             ENDHLSL
