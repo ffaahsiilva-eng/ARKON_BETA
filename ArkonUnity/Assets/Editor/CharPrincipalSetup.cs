@@ -7,15 +7,16 @@ namespace Arkon.Editor
 {
     public static class CharPrincipalSetup
     {
-        private const string GlbPath = "Assets/Models/CharPrincipalTripo.fbx";
+        private const string GlbPath = "Assets/Models/CharPrincipalAbobora.fbx";
         private const string ControllerPath = "Assets/Animations/PlayerArkon.controller";
-        private const string MaterialPath = "Assets/Materials/PlayerTripoToon.mat";
-        private const string TexturePath = "Assets/Textures/tripo_rgb_1a682dc3-88cf-4897-ab23-9acac751cd78.jpg";
+        private const string MaterialPath = "Assets/Materials/PlayerAboboraToon.mat";
+        private const string TexturePath = "Assets/Textures/tripo_rgb_492fe5e2-a3b3-451b-8a92-edd5cb4df4c3.jpg";
 
         // Clipes Mixamo retargetados para os ossos do personagem.
         private const string WalkFbx = "Assets/Animations/PlayerWalkSource.fbx";
         private const string IdleFbx = "Assets/Animations/PlayerIdleSource.fbx";
         private const string SwordFbx = "Assets/Animations/PlayerSwordAttackSource.fbx";
+        private const string UppercutFbx = "Assets/Animations/PlayerUppercutSource.fbx";
         private const string IdleClipPath = "Assets/Animations/PlayerIdle.anim";
         private const string WalkClipPath = "Assets/Animations/PlayerWalk.anim";
         private const string AttackClipPath = "Assets/Animations/PlayerUppercut.anim";
@@ -23,6 +24,9 @@ namespace Arkon.Editor
         private const int BakeFrameRate = 30;
         // Idle é lento e longo: 12 fps mantém a suavidade com uma fração dos keys.
         private const int IdleBakeFrameRate = 12;
+        // O corte desenha o arco na hora; tocar o clipe mais rápido encaixa o
+        // golpe no efeito em vez de arrastar por 2,5 s.
+        private const float AttackPlaybackSpeed = 1.35f;
 
         [MenuItem("Arkon/Setup CharPrincipal")]
         public static void Setup()
@@ -114,7 +118,8 @@ namespace Arkon.Editor
             EnsureHumanoidImport(IdleFbx);
             var idleClip = BakeClip(IdleFbx, IdleClipPath, true, IdleBakeFrameRate);
             if (idleClip == null) idleClip = BuildIdleClip(model, IdleClipPath);
-            var attackClip = BakeClip(GlbPath, AttackClipPath, false, BakeFrameRate);
+            EnsureHumanoidImport(UppercutFbx);
+            var attackClip = BakeClip(UppercutFbx, AttackClipPath, false, BakeFrameRate);
             EnsureHumanoidImport(SwordFbx);
             var swordClip = BakeClip(SwordFbx, SwordClipPath, false, BakeFrameRate);
             var controller = BuildPlayerController(idleClip, walkClip, attackClip, swordClip);
@@ -341,6 +346,7 @@ namespace Arkon.Editor
             attackState.motion = clip;
             attackState.writeDefaultValues = true;
             attackState.tag = "Attack";
+            attackState.speed = AttackPlaybackSpeed;
 
             var idleToAttack = idleState.AddTransition(attackState);
             idleToAttack.hasExitTime = false;
@@ -377,7 +383,7 @@ namespace Arkon.Editor
             {
                 if (!AssetDatabase.IsValidFolder("Assets/Materials"))
                     AssetDatabase.CreateFolder("Assets", "Materials");
-                mat = new Material(shader) { name = "PlayerTripoToon" };
+                mat = new Material(shader) { name = "PlayerAboboraToon" };
                 AssetDatabase.CreateAsset(mat, MaterialPath);
             }
 
@@ -394,14 +400,16 @@ namespace Arkon.Editor
                 mat.SetTexture("_BaseMap", tex);
                 mat.SetTexture("_MainTex", tex);
             }
-            mat.SetColor("_BaseColor", new Color(2.35f, 2.12f, 1.80f, 1f));
-            mat.SetColor("_Color", new Color(1.32f, 1.25f, 1.16f, 1f));
-            mat.SetColor("_OutlineColor", new Color(0.05f, 0.04f, 0.05f, 1f));
-            mat.SetFloat("_OutlineWidth", 0.0075f);
-            mat.SetColor("_ShadowTint", new Color(0.94f, 0.86f, 0.96f, 1f));
-            mat.SetColor("_RimColor", new Color(0.75f, 0.42f, 0.16f, 1f));
-            mat.SetFloat("_RimPower", 2.0f);
-            mat.SetFloat("_Saturation", 1.85f);
+            mat.SetColor("_BaseColor", new Color(1.30f, 1.22f, 1.12f, 1f));
+            mat.SetColor("_Color", new Color(1.30f, 1.22f, 1.12f, 1f));
+            mat.SetColor("_OutlineColor", new Color(0.04f, 0.035f, 0.05f, 1f));
+            // Contorno fino: o modelo é escalado ~1.84x, então a largura em espaço
+            // local tem que ser pequena para não virar borrão preto no tecido.
+            mat.SetFloat("_OutlineWidth", 0.0026f);
+            mat.SetColor("_ShadowTint", new Color(0.66f, 0.62f, 0.76f, 1f));
+            mat.SetColor("_RimColor", new Color(0.90f, 0.50f, 0.18f, 1f));
+            mat.SetFloat("_RimPower", 2.5f);
+            mat.SetFloat("_Saturation", 2.50f);
             EditorUtility.SetDirty(mat);
             return mat;
         }
