@@ -1,4 +1,4 @@
-using System.Collections.Generic;
+﻿using System.Collections.Generic;
 using UnityEditor;
 using UnityEditor.SceneManagement;
 using UnityEngine;
@@ -7,9 +7,17 @@ namespace Arkon.Editor
 {
     public static class CharPrincipalSetup
     {
-        private const string GlbPath = "Assets/Models/CharPrincipal.glb";
+        private const string GlbPath = "Assets/Models/PersonagemAbobora.fbx";
         private const string AvatarPath = "Assets/Models/CharPrincipalAvatar.asset";
         private const string ControllerPath = "Assets/Animations/PlayerArkon.controller";
+        private const string MaterialPath = "Assets/Materials/PlayerAboboraToon.mat";
+        private const string TexturePath = "Assets/Textures/PersonagemAbobora_BaseColor.jpg";
+
+        private const string IdleFbx = "Assets/Animations/PARADOSEMARMA.fbx";
+        private const string WalkFbx = "Assets/Animations/AndandoSemArma.fbx";
+        private const string IdleClipPath = "Assets/Animations/PlayerIdle.anim";
+        private const string WalkClipPath = "Assets/Animations/PlayerWalk.anim";
+        private const int BakeFrameRate = 30;
 
         [MenuItem("Arkon/Setup CharPrincipal")]
         public static void Setup()
@@ -40,24 +48,24 @@ namespace Arkon.Editor
             var glb = AssetDatabase.LoadAssetAtPath<GameObject>(GlbPath);
             if (glb == null)
             {
-                Debug.LogError("[CharPrincipalSetup] CharPrincipal.glb not found.");
+                Debug.LogError("[CharPrincipalSetup] PersonagemAbobora.fbx not found.");
                 return;
             }
 
             var model = (GameObject)PrefabUtility.InstantiatePrefab(glb, visual);
             model.name = "CharPrincipalModel";
             model.transform.localPosition = Vector3.zero;
-            // Toes em CharPrincipal.glb apontam -X; +90° em Y alinha a frente para +Z dentro de Visual
+            // O personagem abóbora olha para -X; +90° em Y alinha a frente para +Z dentro de Visual
             model.transform.localRotation = Quaternion.Euler(0f, 90f, 0f);
             model.transform.localScale = Vector3.one;
 
-            // Remove Animator interno se existir; o Animator ficará em Visual (espaço +Z)
+            // Remove Animator interno se existir; o Animator será recriado no modelo.
             var innerAnim = model.GetComponent<Animator>();
             if (innerAnim != null) Object.DestroyImmediate(innerAnim);
 
             // Escala para ~2.0m de altura com pés no chão (y = 0)
             var smr = model.GetComponentInChildren<SkinnedMeshRenderer>(true);
-            float scale = 1.825f;
+            float scale = 1.82f;
             if (smr != null)
             {
                 smr.updateWhenOffscreen = true;
@@ -68,15 +76,44 @@ namespace Arkon.Editor
             model.transform.localScale = Vector3.one * scale;
             model.transform.localPosition = Vector3.zero;
 
-            // Cria Humanoid Avatar a partir de Visual (que está com rotação 0 e modelo olhando +Z)
-            var avatar = BuildMixamoAvatar(visual.gameObject);
-            AssetDatabase.CreateAsset(avatar, AvatarPath);
+            // Pés no chão: desloca o modelo pela base real do renderer.
+            if (smr != null)
+            {
+                Bounds sb = smr.bounds;
+                float bottom = visual.InverseTransformPoint(sb.min).y;
+                if (Mathf.Abs(bottom) > 0.001f)
+                    model.transform.localPosition = new Vector3(0f, -bottom, 0f);
+            }
 
-            var anim = visual.GetComponent<Animator>();
-            if (anim == null) anim = visual.gameObject.AddComponent<Animator>();
-            anim.avatar = avatar;
-            anim.runtimeAnimatorController = AssetDatabase.LoadAssetAtPath<RuntimeAnimatorController>(ControllerPath);
+            // Visual cartoon: material toon com a textura embutida do FBX.
+            var toon = EnsurePlayerMaterial();
+            if (toon != null)
+            {
+                foreach (var r in model.GetComponentsInChildren<Renderer>(true))
+                {
+                    r.sharedMaterial = toon;
+                    r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.On;
+                    r.receiveShadows = true;
+                }
+            }
+
+            // Retarget humanóide assado: o Unity converte os clipes Mixamo nas
+            // proporções/pose de repouso da abóbora (via Avatar) e o resultado é
+            // gravado em PlayerIdle/PlayerWalk. Em runtime o Animator fica sem
+            // avatar, só tocando essas curvas — sem deformar o esqueleto.
+            var idleClip = BakeClip(IdleFbx, IdleClipPath);
+            var walkClip = BakeClip(WalkFbx, WalkClipPath);
+            var controller = BuildPlayerController(idleClip, walkClip);
+
+            var anim = model.GetComponent<Animator>();
+            if (anim == null) anim = model.AddComponent<Animator>();
+            anim.avatar = null;
+            anim.runtimeAnimatorController = controller;
             anim.applyRootMotion = false;
+            anim.cullingMode = AnimatorCullingMode.AlwaysAnimate;
+
+            // Avatar em asset não é mais usado pelo player.
+            DeleteAssetIfExists(AvatarPath);
 
             var ap = player.GetComponent<Arkon.ArkonPlayer>();
             if (ap != null) ap.visualRoot = visual;
@@ -86,86 +123,116 @@ namespace Arkon.Editor
 
             EditorUtility.SetDirty(player);
             EditorSceneManager.MarkSceneDirty(player.scene);
-            EditorSceneManager.SaveScene(player.scene);
+            // Cena sem caminho abriria o diálogo "Salvar Cena"; o BuildAll salva no fim.
+            if (!string.IsNullOrEmpty(player.scene.path))
+                EditorSceneManager.SaveScene(player.scene);
             AssetDatabase.SaveAssets();
-            Debug.Log("[CharPrincipalSetup] CharPrincipal configured successfully! avatar.isHuman=" + avatar.isHuman + " isValid=" + avatar.isValid);
+            Debug.Log("[CharPrincipalSetup] CharPrincipal configured! idle=" + (idleClip != null)
+                + " walk=" + (walkClip != null) + " controller=" + (controller != null));
         }
 
-        private static Avatar BuildMixamoAvatar(GameObject root)
+        private static void DeleteAssetIfExists(string path)
         {
-            var map = new (string human, string mixamo)[]
-            {
-                ("Hips", "mixamorig:Hips"),
-                ("Spine", "mixamorig:Spine"),
-                ("Chest", "mixamorig:Spine1"),
-                ("UpperChest", "mixamorig:Spine2"),
-                ("Neck", "mixamorig:Neck"),
-                ("Head", "mixamorig:Head"),
-                ("LeftShoulder", "mixamorig:LeftShoulder"),
-                ("LeftUpperArm", "mixamorig:LeftArm"),
-                ("LeftLowerArm", "mixamorig:LeftForeArm"),
-                ("LeftHand", "mixamorig:LeftHand"),
-                ("RightShoulder", "mixamorig:RightShoulder"),
-                ("RightUpperArm", "mixamorig:RightArm"),
-                ("RightLowerArm", "mixamorig:RightForeArm"),
-                ("RightHand", "mixamorig:RightHand"),
-                ("LeftUpperLeg", "mixamorig:LeftUpLeg"),
-                ("LeftLowerLeg", "mixamorig:LeftLeg"),
-                ("LeftFoot", "mixamorig:LeftFoot"),
-                ("LeftToes", "mixamorig:LeftToeBase"),
-                ("RightUpperLeg", "mixamorig:RightUpLeg"),
-                ("RightLowerLeg", "mixamorig:RightLeg"),
-                ("RightFoot", "mixamorig:RightFoot"),
-                ("RightToes", "mixamorig:RightToeBase"),
-            };
+            if (AssetDatabase.LoadAssetAtPath<Object>(path) != null) AssetDatabase.DeleteAsset(path);
+        }
 
-            var byName = new Dictionary<string, Transform>();
-            foreach (var t in root.GetComponentsInChildren<Transform>(true))
-                byName[t.name] = t;
-
-            var humanBones = new List<HumanBone>();
-            foreach (var (human, mixamo) in map)
+        private static AnimationClip LoadClip(string fbxPath)
+        {
+            foreach (var asset in AssetDatabase.LoadAllAssetsAtPath(fbxPath))
             {
-                if (byName.ContainsKey(mixamo))
+                var clip = asset as AnimationClip;
+                if (clip != null && !clip.name.StartsWith("__preview")) return clip;
+            }
+            return null;
+        }
+
+        private static AnimationClip BakeClip(string fbxPath, string outPath)
+        {
+            var source = LoadClip(fbxPath);
+            if (source == null)
+            {
+                Debug.LogWarning("[CharPrincipalSetup] Clipe não encontrado em " + fbxPath);
+                return null;
+            }
+            return HumanoidClipBaker.Bake(source, GlbPath, Arkon.ArkonHumanoidAvatar.RigKind.Abobora,
+                outPath, true, BakeFrameRate);
+        }
+
+        private static RuntimeAnimatorController BuildPlayerController(AnimationClip idle, AnimationClip walk)
+        {
+            var controller = AssetDatabase.LoadAssetAtPath<UnityEditor.Animations.AnimatorController>(ControllerPath);
+            bool upToDate = controller != null
+                && controller.layers.Length == 1
+                && controller.layers[0].stateMachine.states.Length == 2;
+            if (upToDate)
+            {
+                foreach (var entry in controller.layers[0].stateMachine.states)
                 {
-                    humanBones.Add(new HumanBone
-                    {
-                        humanName = human,
-                        boneName = mixamo,
-                        limit = new HumanLimit { useDefaultValues = true }
-                    });
+                    if (entry.state.name == "Parado" && entry.state.motion != idle) upToDate = false;
+                    if (entry.state.name == "Andando" && entry.state.motion != walk) upToDate = false;
                 }
             }
+            if (upToDate) return controller;
 
-            var skeletonBones = new List<SkeletonBone>();
-            foreach (var t in root.GetComponentsInChildren<Transform>(true))
+            if (controller != null) AssetDatabase.DeleteAsset(ControllerPath);
+            controller = UnityEditor.Animations.AnimatorController.CreateAnimatorControllerAtPath(ControllerPath);
+            controller.AddParameter("Speed", AnimatorControllerParameterType.Float);
+
+            var machine = controller.layers[0].stateMachine;
+            var idleState = machine.AddState("Parado");
+            idleState.motion = idle;
+            var walkState = machine.AddState("Andando");
+            walkState.motion = walk;
+            machine.defaultState = idleState;
+
+            var toWalk = idleState.AddTransition(walkState);
+            toWalk.hasExitTime = false;
+            toWalk.duration = 0.15f;
+            toWalk.AddCondition(UnityEditor.Animations.AnimatorConditionMode.Greater, 0.1f, "Speed");
+
+            var toIdle = walkState.AddTransition(idleState);
+            toIdle.hasExitTime = false;
+            toIdle.duration = 0.15f;
+            toIdle.AddCondition(UnityEditor.Animations.AnimatorConditionMode.Less, 0.1f, "Speed");
+
+            EditorUtility.SetDirty(controller);
+            AssetDatabase.SaveAssets();
+            return controller;
+        }
+
+        // Material toon do personagem: mantém a textura pintada do FBX e aplica
+        // sombreamento em degraus com contorno fino.
+        private static Material EnsurePlayerMaterial()
+        {
+            var shader = Shader.Find("Arkon/ToonOutline");
+            if (shader == null) return null;
+
+            var mat = AssetDatabase.LoadAssetAtPath<Material>(MaterialPath);
+            if (mat == null)
             {
-                skeletonBones.Add(new SkeletonBone
-                {
-                    name = t.name,
-                    position = t.localPosition,
-                    rotation = t.localRotation,
-                    scale = t.localScale
-                });
+                if (!AssetDatabase.IsValidFolder("Assets/Materials"))
+                    AssetDatabase.CreateFolder("Assets", "Materials");
+                mat = new Material(shader) { name = "PlayerAboboraToon" };
+                AssetDatabase.CreateAsset(mat, MaterialPath);
             }
 
-            var desc = new HumanDescription
+            mat.shader = shader;
+            var tex = AssetDatabase.LoadAssetAtPath<Texture2D>(TexturePath);
+            if (tex != null)
             {
-                human = humanBones.ToArray(),
-                skeleton = skeletonBones.ToArray(),
-                upperArmTwist = 0.5f,
-                lowerArmTwist = 0.5f,
-                upperLegTwist = 0.5f,
-                lowerLegTwist = 0.5f,
-                armStretch = 0.05f,
-                legStretch = 0.05f,
-                feetSpacing = 0f,
-                hasTranslationDoF = false
-            };
-
-            var avatar = AvatarBuilder.BuildHumanAvatar(root, desc);
-            avatar.name = "CharPrincipalAvatar";
-            return avatar;
+                mat.SetTexture("_BaseMap", tex);
+                mat.SetTexture("_MainTex", tex);
+            }
+            mat.SetColor("_BaseColor", new Color(2.35f, 2.12f, 1.80f, 1f));
+            mat.SetColor("_Color", new Color(1.32f, 1.25f, 1.16f, 1f));
+            mat.SetColor("_OutlineColor", new Color(0.05f, 0.04f, 0.05f, 1f));
+            mat.SetFloat("_OutlineWidth", 0.0075f);
+            mat.SetColor("_ShadowTint", new Color(0.94f, 0.86f, 0.96f, 1f));
+            mat.SetColor("_RimColor", new Color(0.75f, 0.42f, 0.16f, 1f));
+            mat.SetFloat("_RimPower", 2.0f);
+            mat.SetFloat("_Saturation", 1.85f);
+            EditorUtility.SetDirty(mat);
+            return mat;
         }
     }
 }

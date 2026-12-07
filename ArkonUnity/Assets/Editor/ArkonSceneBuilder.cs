@@ -1,3 +1,4 @@
+﻿using System.Collections.Generic;
 using System.IO;
 using UnityEditor;
 using UnityEditor.SceneManagement;
@@ -17,9 +18,12 @@ namespace Arkon.Editor
         private const string TexDir = "Assets/Textures";
         private const string MatDir = "Assets/Materials";
         private const string ScenePath = "Assets/Scenes/ArkonMain.unity";
-        private const string PlayerModelPath = "Assets/Models/CharPrincipal.glb";
+        private const string LampModelPath = "Assets/Models/PosteRua.glb";
+        private const string LampMaterialPath = "Assets/Materials/PosteRuaToon.mat";
+        private const float LampHeight = 2.62f;
         private const string MonsterModelPath = "Assets/Models/MonstroKeron.glb";
         private const string MonsterMaterialPath = "Assets/Materials/MonstroKeronToon.mat";
+        private const string MonsterAvatarPath = "Assets/Models/KeronAvatar.asset";
         private const string MonsterWalkFbx = "Assets/Animations/KeronAndando.fbx";
         private const string MonsterAttackFbx = "Assets/Animations/KeronAtaque.fbx";
         private const string MonsterWalkClipPath = "Assets/Animations/KeronWalk.anim";
@@ -42,7 +46,9 @@ namespace Arkon.Editor
             BakeTextures();
             AssetDatabase.Refresh(ImportAssetOptions.ForceSynchronousImport);
 
-            var scene = EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
+            // Reconstrói na cena atual (sem NewScene): trocar de cena com alterações
+            // não salvas abre o diálogo modal "Salvar Cena".
+            var scene = BeginBuildScene();
 
             var pal = CreatePalette();
 
@@ -65,6 +71,31 @@ namespace Arkon.Editor
             EditorBuildSettings.scenes = new[] { new EditorBuildSettingsScene(ScenePath, true) };
             AssetDatabase.SaveAssets();
             Debug.Log("[ArkonSceneBuilder] Scene rebuilt at " + ScenePath);
+        }
+
+        // Deixa a cena de destino limpa e ativa, sem abrir nenhum diálogo do editor:
+        // salva o que estiver sujo (com caminho, ou no ScenePath se a cena for nova),
+        // abre ArkonMain e apaga os objetos raiz para o build recriar tudo.
+        private static UnityEngine.SceneManagement.Scene BeginBuildScene()
+        {
+            var active = EditorSceneManager.GetActiveScene();
+            if (active.isDirty)
+            {
+                string path = string.IsNullOrEmpty(active.path) ? ScenePath : active.path;
+                EditorSceneManager.SaveScene(active, path);
+            }
+
+            UnityEngine.SceneManagement.Scene scene;
+            if (!string.IsNullOrEmpty(active.path) && active.path == ScenePath)
+                scene = active;
+            else if (System.IO.File.Exists(ScenePath))
+                scene = EditorSceneManager.OpenScene(ScenePath, OpenSceneMode.Single);
+            else
+                scene = EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
+
+            foreach (var go in scene.GetRootGameObjects())
+                Object.DestroyImmediate(go);
+            return scene;
         }
 
         // ---------------------------------------------------------------- palette
@@ -203,14 +234,15 @@ namespace Arkon.Editor
             CreateQuadDecal(envRoot, "Stain_4", new Vector3(0.4f, 0.011f, -6.0f), new Vector3(3.4f, 2.4f, 1f), pal.Shadow);
             CreateQuadDecal(envRoot, "Stain_5", new Vector3(5.6f, 0.011f, -2.6f), new Vector3(2.8f, 2.0f, 1f), pal.Shadow);
             CreateQuadDecal(envRoot, "Stain_6", new Vector3(-3.4f, 0.011f, -4.4f), new Vector3(3.0f, 2.2f, 1f), pal.Shadow);
-            CreateQuadDecal(envRoot, "Stain_7", new Vector3(8.2f, 0.011f, -9.0f), new Vector3(2.6f, 1.9f, 1f), pal.Shadow);
-            CreateQuadDecal(envRoot, "Stain_8", new Vector3(2.4f, 0.011f, 6.8f), new Vector3(2.8f, 2.0f, 1f), pal.Shadow);
-            CreateQuadDecal(envRoot, "Stain_9", new Vector3(9.6f, 0.011f, 2.0f), new Vector3(2.2f, 1.6f, 1f), pal.Shadow);
+            CreateQuadDecal(envRoot, "Stain_7", new Vector3(8.2f, 0.011f, -9.2f), new Vector3(2.6f, 1.9f, 1f), pal.Shadow);
+            CreateQuadDecal(envRoot, "Stain_8", new Vector3(-10.6f, 0.011f, 4.2f), new Vector3(2.8f, 2.0f, 1f), pal.Shadow);
+            CreateQuadDecal(envRoot, "Stain_9", new Vector3(11.4f, 0.011f, 6.4f), new Vector3(2.2f, 1.6f, 1f), pal.Shadow);
 
-            CreateAcidPuddle(envRoot, "AcidPuddle_1", new Vector3(6.2f, 0.02f, -2.4f), new Vector3(1.9f, 1.6f, 1f), pal);
-            CreateAcidPuddle(envRoot, "AcidPuddle_2", new Vector3(8.4f, 0.02f, 0.9f), new Vector3(1.7f, 1.4f, 1f), pal);
-            CreateAcidPuddle(envRoot, "AcidPuddle_3", new Vector3(3.6f, 0.02f, -10.0f), new Vector3(1.5f, 1.2f, 1f), pal);
-            CreateAcidPuddle(envRoot, "AcidPuddle_4", new Vector3(10.6f, 0.02f, 4.8f), new Vector3(1.6f, 1.3f, 1f), pal);
+            // Vazamentos sempre encostados nos ralos ou na base das paredes.
+            CreateAcidPuddle(envRoot, "AcidPuddle_1", new Vector3(3.9f, 0.02f, -6.8f), new Vector3(1.9f, 1.6f, 1f), pal);
+            CreateAcidPuddle(envRoot, "AcidPuddle_2", new Vector3(10.8f, 0.02f, -9.4f), new Vector3(1.7f, 1.4f, 1f), pal);
+            CreateAcidPuddle(envRoot, "AcidPuddle_3", new Vector3(2.9f, 0.02f, -10.9f), new Vector3(1.5f, 1.2f, 1f), pal);
+            CreateAcidPuddle(envRoot, "AcidPuddle_4", new Vector3(11.3f, 0.02f, 4.6f), new Vector3(1.6f, 1.3f, 1f), pal);
         }
 
         private static void BuildRim(Transform parent, Palette pal)
@@ -255,11 +287,11 @@ namespace Arkon.Editor
             // interior divider crossing the eastern walkway, gives the bigger map structure
             IsoWall(root, "Divider_C", new Vector3(4.6f, 0f, -13.0f), new Vector3(4.6f, 0f, -8.2f), 0.8f, 1.05f, pal.BrickFace, pal.WallTop);
 
-            // black pillars
-            CreatePillar(root, "BlackPillar_1", new Vector3(-3.0f, 0f, -3.0f), pal);
-            CreatePillar(root, "BlackPillar_2", new Vector3(5.5f, 0f, 4.5f), pal);
-            CreatePillar(root, "BlackPillar_3", new Vector3(-9.5f, 0f, -3.5f), pal);
-            CreatePillar(root, "BlackPillar_4", new Vector3(8.5f, 0f, -8.0f), pal);
+            // colunata: quatro pilares negros marcando a praÃ§a central em simetria
+            CreatePillar(root, "BlackPillar_1", new Vector3(2.2f, 0f, 1.0f), pal);
+            CreatePillar(root, "BlackPillar_2", new Vector3(9.2f, 0f, 1.0f), pal);
+            CreatePillar(root, "BlackPillar_3", new Vector3(2.2f, 0f, 6.4f), pal);
+            CreatePillar(root, "BlackPillar_4", new Vector3(9.2f, 0f, 6.4f), pal);
 
             // wall stains on the floor next to the walls
             CreateQuadDecal(root, "Stain_1", new Vector3(2.4f, 0.011f, 6.6f), new Vector3(2.6f, 1.8f, 1f), pal.Shadow);
@@ -297,78 +329,81 @@ namespace Arkon.Editor
         {
             var root = new GameObject("Props").transform;
 
-            // lamp posts along the walkway, warm pools on the stone
-            CreateLampPost(root, "Streetlamp_1", new Vector3(1.15f, 0f, 0.9f), pal);
-            CreateLampPost(root, "Streetlamp_2", new Vector3(4.7f, 0f, 1.3f), pal);
-            CreateLampPost(root, "Streetlamp_3", new Vector3(8.6f, 0f, -4.4f), pal);
-            CreateLampPost(root, "Streetlamp_4", new Vector3(11.2f, 0f, 7.2f), pal);
-            CreateLampPost(root, "Streetlamp_5", new Vector3(3.6f, 0f, -7.4f), pal);
+            // ChÃ£o do pÃ¡tio dividido em 3 ruas: os postes marcam duas fileiras retas,
+            // alinhados na mesma malha do piso (z = 3 e z = -3.6).
+            CreateLampPost(root, "Streetlamp_1", new Vector3(2.0f, 0f, 3.0f), pal);
+            CreateLampPost(root, "Streetlamp_2", new Vector3(7.0f, 0f, 3.0f), pal);
+            CreateLampPost(root, "Streetlamp_3", new Vector3(11.0f, 0f, 3.0f), pal);
+            CreateLampPost(root, "Streetlamp_4", new Vector3(2.0f, 0f, -3.6f), pal);
+            CreateLampPost(root, "Streetlamp_5", new Vector3(7.0f, 0f, -3.6f), pal);
+            CreateLampPost(root, "Streetlamp_6", new Vector3(11.0f, 0f, -3.6f), pal);
 
-            // braziers inside the sandstone chamber
-            CreateBrazier(root, "Brazier_1", new Vector3(-4.6f, 0f, 2.2f), pal);
-            CreateBrazier(root, "Brazier_2", new Vector3(-2.4f, 0f, 4.8f), pal);
-            CreateBrazier(root, "Brazier_3", new Vector3(-8.6f, 0f, 6.4f), pal);
-            CreateBrazier(root, "Brazier_4", new Vector3(-5.6f, 0f, 10.4f), pal);
-            CreateBrazier(root, "Brazier_5", new Vector3(-4.2f, 0f, -9.4f), pal);
+            // CÃ¢mara de arenito: um braseiro em cada canto da sala e um no portÃ£o.
+            CreateBrazier(root, "Brazier_1", new Vector3(-11.4f, 0f, 1.6f), pal);
+            CreateBrazier(root, "Brazier_2", new Vector3(-1.8f, 0f, 1.6f), pal);
+            CreateBrazier(root, "Brazier_3", new Vector3(-11.4f, 0f, 11.4f), pal);
+            CreateBrazier(root, "Brazier_4", new Vector3(-1.8f, 0f, 11.4f), pal);
+            CreateBrazier(root, "Brazier_5", new Vector3(-2.35f, 0f, -1.6f), pal);
 
-            // green crystal on the south edge
-            CreateGreenCrystal(root, new Vector3(-0.8f, 0f, -11.2f), pal);
+            // Cristal verde na borda sul, ladeado pelo portÃ£o de ferro.
+            CreateGreenCrystal(root, new Vector3(0.9f, 0f, -11.6f), pal);
 
-            // barrels behind the far walkway
-            CreateBarrel(root, "Barrel_1", new Vector3(10.6f, 0f, 10.6f), pal);
-            CreateBarrel(root, "Barrel_2", new Vector3(11.2f, 0f, 9.9f), pal);
-            CreateBarrel(root, "Barrel_3", new Vector3(9.9f, 0f, 9.8f), pal);
-            CreateBarrel(root, "Barrel_4", new Vector3(11.4f, 0f, -4.6f), pal);
-            CreateBarrel(root, "Barrel_5", new Vector3(12.0f, 0f, -5.3f), pal);
-            CreateBarrel(root, "Barrel_6", new Vector3(5.6f, 0f, 10.9f), pal);
+            // DepÃ³sito encostado na parede leste: barris em duas fileiras.
+            CreateBarrel(root, "Barrel_1", new Vector3(12.2f, 0f, 2.6f), pal);
+            CreateBarrel(root, "Barrel_2", new Vector3(11.5f, 0f, 2.0f), pal);
+            CreateBarrel(root, "Barrel_3", new Vector3(12.2f, 0f, 1.0f), pal);
+            CreateBarrel(root, "Barrel_4", new Vector3(11.5f, 0f, 0.4f), pal);
+            CreateBarrel(root, "Barrel_5", new Vector3(12.2f, 0f, -0.6f), pal);
+            CreateBarrel(root, "Barrel_6", new Vector3(11.5f, 0f, -1.2f), pal);
+            CreateBarrel(root, "Barrel_7", new Vector3(12.2f, 0f, 12.0f), pal);
+            CreateBarrel(root, "Barrel_8", new Vector3(11.2f, 0f, 12.3f), pal);
 
-            // wooden well cranes
-            CreateWellCrane(root, "WellCrane_1", new Vector3(10.8f, 0f, -2.6f), 0f, pal);
-            CreateWellCrane(root, "WellCrane_2", new Vector3(-10.8f, 0f, -8.6f), 90f, pal);
-            CreateWellCrane(root, "WellCrane_3", new Vector3(8.6f, 0f, 9.4f), 0f, pal);
-            CreateWellCrane(root, "WellCrane_4", new Vector3(-6.6f, 0f, -9.2f), 0f, pal);
+            // Guindastes de poÃ§o recostados nas paredes, sempre virados para dentro.
+            CreateWellCrane(root, "WellCrane_1", new Vector3(10.6f, 0f, 7.6f), 0f, pal);
+            CreateWellCrane(root, "WellCrane_2", new Vector3(-11.2f, 0f, -4.6f), 90f, pal);
+            CreateWellCrane(root, "WellCrane_3", new Vector3(8.2f, 0f, 11.8f), 0f, pal);
+            CreateWellCrane(root, "WellCrane_4", new Vector3(-6.4f, 0f, -12.0f), 0f, pal);
 
-            // iron gate across the chamber opening and fences along the walkway
+            // PortÃ£o da cÃ¢mara e cercas acompanhando as paredes.
             CreateIronFence(root, "Gate_L", new Vector3(-2.95f, 0f, 0.2f), 0f, pal);
             CreateIronFence(root, "Gate_R", new Vector3(-1.2f, 0f, 0.2f), 0f, pal);
             CreateIronFence(root, "Fence_2", new Vector3(7.0f, 0f, -12.2f), 0f, pal);
             CreateIronFence(root, "Fence_3", new Vector3(12.2f, 0f, 5.0f), 90f, pal);
 
-            // scattered rubble and crates, the floor is never bare
-            CreateRubble(root, "Rubble_1", new Vector3(-10.2f, 0f, -6.2f), pal);
-            CreateRubble(root, "Rubble_2", new Vector3(7.4f, 0f, 2.2f), pal);
-            CreateRubble(root, "Rubble_3", new Vector3(2.2f, 0f, 8.4f), pal);
-            CreateRubble(root, "Rubble_4", new Vector3(-2.0f, 0f, -8.8f), pal);
-            CreateRubble(root, "Rubble_5", new Vector3(-10.6f, 0f, 2.4f), pal);
-            CreateRubble(root, "Rubble_6", new Vector3(11.0f, 0f, 1.4f), pal);
-            CreateRubble(root, "Rubble_7", new Vector3(5.2f, 0f, -7.0f), pal);
-            CreateRubble(root, "Rubble_8", new Vector3(-7.2f, 0f, 11.4f), pal);
-            CreateRubble(root, "Rubble_9", new Vector3(-6.4f, 0f, -11.6f), pal);
-            CreateRubble(root, "Rubble_10", new Vector3(8.4f, 0f, -11.0f), pal);
-            CreateRubble(root, "Rubble_11", new Vector3(0.6f, 0f, -10.6f), pal);
-            CreateRubble(root, "Rubble_12", new Vector3(0.4f, 0f, -3.6f), pal);
-            CreateRubble(root, "Rubble_13", new Vector3(10.2f, 0f, -6.6f), pal);
-            CreateRubble(root, "Rubble_14", new Vector3(-11.4f, 0f, 4.6f), pal);
+            // Entulho sÃ³ no pÃ© das paredes, deixando as ruas limpas.
+            CreateRubble(root, "Rubble_1", new Vector3(-12.2f, 0f, -6.4f), pal);
+            CreateRubble(root, "Rubble_2", new Vector3(-11.5f, 0f, -10.8f), pal);
+            CreateRubble(root, "Rubble_3", new Vector3(-8.0f, 0f, -12.2f), pal);
+            CreateRubble(root, "Rubble_4", new Vector3(-3.2f, 0f, -12.1f), pal);
+            CreateRubble(root, "Rubble_5", new Vector3(1.0f, 0f, -12.2f), pal);
+            CreateRubble(root, "Rubble_6", new Vector3(7.8f, 0f, -12.1f), pal);
+            CreateRubble(root, "Rubble_7", new Vector3(11.0f, 0f, -12.2f), pal);
+            CreateRubble(root, "Rubble_8", new Vector3(12.2f, 0f, -9.0f), pal);
+            CreateRubble(root, "Rubble_9", new Vector3(12.2f, 0f, 8.4f), pal);
+            CreateRubble(root, "Rubble_10", new Vector3(8.0f, 0f, 12.1f), pal);
+            CreateRubble(root, "Rubble_11", new Vector3(2.0f, 0f, 12.0f), pal);
+            CreateRubble(root, "Rubble_12", new Vector3(-12.2f, 0f, 9.4f), pal);
+            CreateRubble(root, "Rubble_13", new Vector3(-12.2f, 0f, -2.0f), pal);
+            CreateRubble(root, "Rubble_14", new Vector3(-5.0f, 0f, -12.2f), pal);
 
-            CreateCrate(root, "Crate_1", new Vector3(6.0f, 0f, 10.5f), pal);
-            CreateCrate(root, "Crate_2", new Vector3(6.8f, 0f, 11.0f), pal);
-            CreateCrate(root, "Crate_3", new Vector3(11.0f, 0f, 6.2f), pal);
-            CreateCrate(root, "Crate_4", new Vector3(2.2f, 0f, -6.2f), pal);
-            CreateCrate(root, "Crate_5", new Vector3(-8.8f, 0f, -9.8f), pal);
+            // Caixotes empilhados no canto nordeste e junto Ã  parede sul.
+            CreateCrate(root, "Crate_1", new Vector3(10.9f, 0f, 10.2f), pal);
+            CreateCrate(root, "Crate_2", new Vector3(12.0f, 0f, 9.4f), pal);
+            CreateCrate(root, "Crate_3", new Vector3(11.5f, 0f, 11.1f), pal);
+            CreateCrate(root, "Crate_4", new Vector3(2.4f, 0f, -10.6f), pal);
+            CreateCrate(root, "Crate_5", new Vector3(-8.6f, 0f, -11.4f), pal);
 
-            CreateBarrel(root, "Barrel_7", new Vector3(-11.2f, 0f, -11.2f), pal);
-            CreateBarrel(root, "Barrel_8", new Vector3(-10.6f, 0f, -11.8f), pal);
+            // CemitÃ©rio esquecido: uma fileira reta de lÃ¡pides no sudoeste.
+            CreateGrave(root, "Grave_1", new Vector3(-10.8f, 0f, -9.6f), -6f, pal);
+            CreateGrave(root, "Grave_2", new Vector3(-9.6f, 0f, -9.6f), 4f, pal);
+            CreateGrave(root, "Grave_3", new Vector3(-8.4f, 0f, -9.6f), -3f, pal);
+            CreateGrave(root, "Grave_4", new Vector3(-7.2f, 0f, -9.6f), 7f, pal);
+            CreateGrave(root, "Grave_5", new Vector3(-6.0f, 0f, -9.6f), -5f, pal);
 
-            // forgotten corner: small graveyard along the south-west stretch
-            CreateGrave(root, "Grave_1", new Vector3(-7.6f, 0f, -8.2f), -8f, pal);
-            CreateGrave(root, "Grave_2", new Vector3(-8.9f, 0f, -6.9f), 6f, pal);
-            CreateGrave(root, "Grave_3", new Vector3(-6.4f, 0f, -6.4f), -3f, pal);
-            CreateGrave(root, "Grave_4", new Vector3(-9.8f, 0f, -8.6f), 11f, pal);
-            CreateGrave(root, "Grave_5", new Vector3(-5.2f, 0f, -7.6f), 4f, pal);
-
-            // training dummies in the eastern yard
-            CreateDummy(root, "Dummy_1", new Vector3(7.4f, 0f, -8.4f), pal);
-            CreateDummy(root, "Dummy_2", new Vector3(9.2f, 0f, -9.6f), pal);
+            // Ãrea de treino: trÃªs bonecos em fileira no pÃ¡tio leste.
+            CreateDummy(root, "Dummy_1", new Vector3(6.6f, 0f, -7.4f), pal);
+            CreateDummy(root, "Dummy_2", new Vector3(8.2f, 0f, -7.4f), pal);
+            CreateDummy(root, "Dummy_3", new Vector3(9.8f, 0f, -7.4f), pal);
         }
 
         private static void CreateLampPost(Transform parent, string name, Vector3 pos, Palette pal)
@@ -377,17 +412,137 @@ namespace Arkon.Editor
             root.SetParent(parent, false);
             root.position = pos;
 
-            CreatePart(root, "Base", PrimitiveType.Cube, new Vector3(0f, 0.09f, 0f), new Vector3(0.42f, 0.18f, 0.42f), pal.Iron, null);
-            CreatePart(root, "Base2", PrimitiveType.Cube, new Vector3(0f, 0.22f, 0f), new Vector3(0.28f, 0.12f, 0.28f), pal.Iron, null);
-            CreatePart(root, "Post", PrimitiveType.Cylinder, new Vector3(0f, 1.15f, 0f), new Vector3(0.09f, 1.05f, 0.09f), pal.Iron, null);
-            CreatePart(root, "Arm", PrimitiveType.Cube, new Vector3(0f, 2.18f, 0f), new Vector3(0.5f, 0.06f, 0.06f), pal.Iron, null);
-            CreatePart(root, "LanternCage", PrimitiveType.Cube, new Vector3(0f, 2.36f, 0f), new Vector3(0.26f, 0.32f, 0.26f), pal.LampGlow, null);
-            CreatePart(root, "LanternTop", PrimitiveType.Cube, new Vector3(0f, 2.56f, 0f), new Vector3(0.34f, 0.09f, 0.34f), pal.Iron, null);
-            CreatePart(root, "Finial", PrimitiveType.Sphere, new Vector3(0f, 2.65f, 0f), new Vector3(0.1f, 0.14f, 0.1f), pal.Iron, null);
+            // Modelo de poste em cartoon; luz amarela e halo ficam dentro do lampiÃ£o.
+            AttachLampModel(root);
 
-            CreateGlow(root, new Vector3(0f, 2.36f, 0f), 1.6f, pal.Halo);
-            CreatePointLight(root, new Vector3(0f, 1.7f, 0f), new Color(1f, 0.74f, 0.36f), 10.5f, 9f, false);
+            var lampLight = CreateTransparentMat("LampHaloMat", TexDir + "/Gen/halo.png", new Color(1f, 0.74f, 0.26f, 0.95f), true);
+            var bulbMat = EmissiveMat("LampBulbMat", new Color(1f, 0.74f, 0.18f), new Color(1f, 0.52f, 0.06f), 1.15f);
+            CreatePart(root, "LampBulb", PrimitiveType.Sphere, new Vector3(0f, 2.06f, 0f), new Vector3(0.17f, 0.20f, 0.17f), bulbMat, null);
+            CreateGlow(root, new Vector3(0f, 2.06f, 0f), 1.55f, lampLight);
+            CreatePointLight(root, new Vector3(0f, 2.06f, 0f), new Color(1f, 0.74f, 0.34f), 8.5f, 2.8f, false);
             CreateGroundPool(root, "LampPool", new Vector3(0f, 0.012f, 0f), 5.4f, new Color(1f, 0.72f, 0.36f, 0.32f), pal);
+        }
+
+        // Instancia o PosteRua.glb, aplica o material toon e assenta a base em y = 0.
+        private static void AttachLampModel(Transform root)
+        {
+            var prefab = AssetDatabase.LoadAssetAtPath<GameObject>(LampModelPath);
+            if (prefab == null)
+            {
+                AssetDatabase.ImportAsset(LampModelPath,
+                    ImportAssetOptions.ForceUpdate | ImportAssetOptions.ForceSynchronousImport);
+                prefab = AssetDatabase.LoadAssetAtPath<GameObject>(LampModelPath);
+            }
+            if (prefab == null) return;
+
+            var model = Object.Instantiate(prefab, root);
+            model.name = "PosteRuaModel";
+            model.transform.localRotation = Quaternion.identity;
+            model.transform.localPosition = Vector3.zero;
+            model.transform.localScale = Vector3.one;
+
+            var renderers = model.GetComponentsInChildren<Renderer>(true);
+            var material = EnsureLampMaterial(renderers);
+            foreach (var r in renderers)
+            {
+                if (material != null) r.sharedMaterial = material;
+                r.shadowCastingMode = ShadowCastingMode.On;
+                r.receiveShadows = true;
+            }
+
+            Bounds worldBounds = new Bounds();
+            bool hasBounds = false;
+            foreach (var r in renderers)
+            {
+                if (!hasBounds) { worldBounds = r.bounds; hasBounds = true; }
+                else worldBounds.Encapsulate(r.bounds);
+            }
+            // glTFast deixa bounds vazios no editor; usa os vÃ©rtices como fallback.
+            if (!hasBounds || worldBounds.size.y < 0.001f)
+            {
+                Bounds local;
+                if (!TryComputeVertexBounds(model.transform, out local) || local.size.y < 0.001f) return;
+                float sv = LampHeight / local.size.y;
+                model.transform.localScale = Vector3.one * sv;
+                model.transform.localPosition = new Vector3(-local.center.x * sv, -local.min.y * sv, -local.center.z * sv);
+                return;
+            }
+
+            float s = LampHeight / worldBounds.size.y;
+            model.transform.localScale = Vector3.one * s;
+            Vector3 localCenter = root.InverseTransformPoint(worldBounds.center);
+            Vector3 localMin = root.InverseTransformPoint(worldBounds.min);
+            model.transform.localPosition = new Vector3(-localCenter.x * s, -localMin.y * s, -localCenter.z * s);
+        }
+
+        // Bounds reais a partir dos vÃ©rtices, no espaÃ§o local do modelo.
+        private static bool TryComputeVertexBounds(Transform model, out Bounds bounds)
+        {
+            bounds = new Bounds();
+            bool any = false;
+            var matrix = model.worldToLocalMatrix;
+            foreach (var mf in model.GetComponentsInChildren<MeshFilter>(true))
+            {
+                var mesh = mf.sharedMesh;
+                if (mesh == null || mesh.vertexCount == 0) continue;
+                var m = matrix * mf.transform.localToWorldMatrix;
+                var verts = mesh.vertices;
+                for (int i = 0; i < verts.Length; i++)
+                {
+                    Vector3 p = m.MultiplyPoint3x4(verts[i]);
+                    if (!any) { bounds = new Bounds(p, Vector3.zero); any = true; }
+                    else bounds.Encapsulate(p);
+                }
+            }
+            return any;
+        }
+
+        private static Material EnsureLampMaterial(Renderer[] renderers)
+        {
+            var mat = AssetDatabase.LoadAssetAtPath<Material>(LampMaterialPath);
+            if (mat == null)
+            {
+                var shader = Shader.Find("Arkon/ToonOutline");
+                if (shader == null) return null;
+                Texture texture = null;
+                foreach (var r in renderers)
+                {
+                    if (r.sharedMaterial != null && r.sharedMaterial.mainTexture != null)
+                        texture = r.sharedMaterial.mainTexture;
+                }
+                mat = new Material(shader) { name = "PosteRuaToon" };
+                mat.SetTexture("_BaseMap", texture);
+                mat.SetTexture("_MainTex", texture);
+                EnsureDir(MatDir);
+                AssetDatabase.CreateAsset(mat, LampMaterialPath);
+                AssetDatabase.SaveAssets();
+            }
+            else
+            {
+                foreach (var r in renderers)
+                {
+                    if (r.sharedMaterial != null && r.sharedMaterial.mainTexture != null)
+                    {
+                        mat.SetTexture("_BaseMap", r.sharedMaterial.mainTexture);
+                        mat.SetTexture("_MainTex", r.sharedMaterial.mainTexture);
+                        break;
+                    }
+                }
+            }
+            mat.shader = Shader.Find("Arkon/ToonOutline");
+            mat.SetColor("_BaseColor", new Color(1.15f, 1.12f, 1.08f, 1f));
+            mat.SetColor("_Color", Color.white);
+            mat.SetColor("_OutlineColor", new Color(0.06f, 0.05f, 0.06f, 1f));
+            mat.SetFloat("_OutlineWidth", 0.009f);
+            mat.SetColor("_ShadowTint", new Color(0.70f, 0.72f, 0.82f, 1f));
+            mat.SetColor("_RimColor", new Color(0.08f, 0.06f, 0.03f, 1f));
+            mat.SetFloat("_RimPower", 3.4f);
+            // Vidro do lampiÃ£o: branco frio da textura vira Ã¢mbar da luz.
+            mat.SetColor("_GlowTint", new Color(1f, 0.69f, 0.13f, 1f));
+            mat.SetFloat("_GlowStart", 0.24f);
+            mat.SetFloat("_GlowBoost", 2.15f);
+            EditorUtility.SetDirty(mat);
+            return mat;
         }
 
         private static void CreateBrazier(Transform parent, string name, Vector3 pos, Palette pal)
@@ -568,7 +723,7 @@ namespace Arkon.Editor
 
         private static void CreateAcidPuddle(Transform parent, string name, Vector3 pos, Vector3 scale, Palette pal)
         {
-            // Poça puramente decorativa: sem collider nem dano.
+            // PoÃ§a puramente decorativa: sem collider nem dano.
             CreateQuadDecal(parent, name, pos, scale, pal.AcidMat);
         }
 
@@ -619,6 +774,11 @@ namespace Arkon.Editor
 
             CreateGroundShadow(visual, 0.9f, pal);
 
+            // Sigilo oculto sempre sob os pÃ©s do jogador, preso Ã  raiz (nÃ£o gira com o corpo).
+            var sigilMat = CreateTransparentMat("PlayerSigilMat", TexDir + "/OccultSigil.png", Color.white, false);
+            var sigil = CreateQuadDecal(root.transform, "PlayerSigil", new Vector3(0f, 0.022f, 0f), new Vector3(1.15f, 1.15f, 1f), sigilMat);
+            sigil.transform.localPosition = new Vector3(0f, 0.022f, 0f);
+
             var playerComp = root.AddComponent<ArkonPlayer>();
             playerComp.visualRoot = visual;
             playerComp.hud = hud;
@@ -638,7 +798,7 @@ namespace Arkon.Editor
             return root;
         }
 
-        // Inventário em papel-doll: slots de Asa/Arma/Escudo/Anéis prontos e vazios.
+        // InventÃ¡rio em papel-doll: slots de Asa/Arma/Escudo/AnÃ©is prontos e vazios.
         private static void AttachInventory(GameObject root)
         {
             root.AddComponent<InventoryUI>();
@@ -673,16 +833,59 @@ namespace Arkon.Editor
 
         private static void BuildEnemies(Palette pal)
         {
-            BuildEnemy(EnemyKind.Ghoul, new Vector3(5.0f, 0f, 2.8f), pal);
-            BuildEnemy(EnemyKind.Ghoul, new Vector3(-3.2f, 0f, 2.6f), pal);
-            BuildEnemy(EnemyKind.Ghoul, new Vector3(9.6f, 0f, -5.4f), pal);
-            BuildEnemy(EnemyKind.Ghoul, new Vector3(-8.4f, 0f, 8.4f), pal);
-            BuildEnemy(EnemyKind.Chimera, new Vector3(-4.6f, 0f, 3.6f), pal);
-            BuildEnemy(EnemyKind.Imp, new Vector3(6.6f, 0f, 1.6f), pal);
-            BuildEnemy(EnemyKind.Imp, new Vector3(11.4f, 0f, 2.4f), pal);
+            // Inimigos espalhados por zona: cÃ¢mara (2), cemitÃ©rio (1), pÃ¡tio leste (2),
+            // treino (1) e uma cria guardando o portÃ£o. Cada um tem uma rota de ronda.
+            BuildEnemy(EnemyKind.Ghoul, new Vector3(-9.4f, 0f, 5.2f), pal, new[]
+            {
+                new Vector3(-9.4f, 0f, 5.2f),
+                new Vector3(-3.6f, 0f, 5.2f),
+                new Vector3(-3.6f, 0f, 10.4f),
+                new Vector3(-9.4f, 0f, 10.4f)
+            });
+            BuildEnemy(EnemyKind.Ghoul, new Vector3(-11.0f, 0f, 10.6f), pal, new[]
+            {
+                new Vector3(-11.0f, 0f, 10.6f),
+                new Vector3(-11.0f, 0f, 3.6f),
+                new Vector3(-5.4f, 0f, 3.6f),
+                new Vector3(-5.4f, 0f, 10.6f)
+            });
+            BuildEnemy(EnemyKind.Ghoul, new Vector3(-4.2f, 0f, -9.6f), pal, new[]
+            {
+                new Vector3(-3.4f, 0f, -7.6f),
+                new Vector3(-9.8f, 0f, -7.6f),
+                new Vector3(-9.8f, 0f, -11.4f),
+                new Vector3(-3.4f, 0f, -11.4f)
+            });
+            BuildEnemy(EnemyKind.Ghoul, new Vector3(8.4f, 0f, -3.2f), pal, new[]
+            {
+                new Vector3(4.6f, 0f, -2.6f),
+                new Vector3(11.4f, 0f, -2.6f),
+                new Vector3(11.4f, 0f, -6.2f),
+                new Vector3(4.6f, 0f, -6.2f)
+            });
+            BuildEnemy(EnemyKind.Chimera, new Vector3(-6.2f, 0f, 7.0f), pal, new[]
+            {
+                new Vector3(-6.2f, 0f, 7.0f),
+                new Vector3(-2.8f, 0f, 7.0f),
+                new Vector3(-2.8f, 0f, 3.2f),
+                new Vector3(-6.2f, 0f, 3.2f)
+            });
+            BuildEnemy(EnemyKind.Imp, new Vector3(-2.4f, 0f, 2.6f), pal, new[]
+            {
+                new Vector3(-2.4f, 0f, 2.6f),
+                new Vector3(-2.4f, 0f, -1.4f),
+                new Vector3(0.6f, 0f, -1.4f),
+                new Vector3(0.6f, 0f, 2.6f)
+            });
+            BuildEnemy(EnemyKind.Imp, new Vector3(11.4f, 0f, -6.6f), pal, new[]
+            {
+                new Vector3(9.0f, 0f, -6.6f),
+                new Vector3(12.0f, 0f, -8.6f),
+                new Vector3(9.8f, 0f, -9.4f)
+            });
         }
 
-        private static GameObject BuildEnemy(EnemyKind kind, Vector3 pos, Palette pal)
+        private static GameObject BuildEnemy(EnemyKind kind, Vector3 pos, Palette pal, Vector3[] route = null)
         {
             var root = new GameObject($"Enemy_{kind}");
             root.transform.position = pos;
@@ -698,6 +901,7 @@ namespace Arkon.Editor
             var ai = root.AddComponent<EnemyAI>();
             ai.kind = kind;
             ai.visualRoot = visual;
+            ai.patrolPoints = route;
 
             float visualHeight;
 
@@ -760,10 +964,9 @@ namespace Arkon.Editor
 
         // --------------------------------------------------- monster animation
 
-        // O Keron do GLB usa um rig Tripo (Pelvis/L_Thigh/...) e os clipes vieram em rig
-        // Mixamo. O rig do GLB não aceita Avatar humanóide, então os clipes são assados
-        // aqui: cada frame do FBX é amostrado e a rotação relativa de cada osso é
-        // aplicada ao osso equivalente do Keron. O FBX nunca entra na cena.
+        // O Keron do GLB usa rig Tripo. Monta-se um Avatar humanóide para ele e o
+        // Unity retargeta os clipes Mixamo direto na pose de repouso do monstro,
+        // com os pés apoiados e as proporções corretas.
         private static void PrepareMonsterAnimation()
         {
             EnsureDir("Assets/Animations");
@@ -778,7 +981,21 @@ namespace Arkon.Editor
                 return;
             }
 
+            DeleteAssetIfExists(MonsterAvatarPath);
+
             BuildMonsterController(walk, attack);
+        }
+
+        private static AnimationClip BakeKeronClip(string fbxPath, string clipName, string outPath, bool loop)
+        {
+            var source = LoadMonsterClip(fbxPath, clipName);
+            if (source == null) return null;
+            return HumanoidClipBaker.Bake(source, MonsterModelPath, ArkonHumanoidAvatar.RigKind.Keron, outPath, loop, 30);
+        }
+
+        private static void DeleteAssetIfExists(string path)
+        {
+            if (AssetDatabase.LoadAssetAtPath<Object>(path) != null) AssetDatabase.DeleteAsset(path);
         }
 
         private static void ConfigureAnimationSource(string path, string clipName, bool loop)
@@ -787,14 +1004,14 @@ namespace Arkon.Editor
             if (importer == null) return;
 
             bool changed = false;
-            if (importer.animationType != ModelImporterAnimationType.Generic)
+            if (importer.animationType != ModelImporterAnimationType.Human)
             {
-                importer.animationType = ModelImporterAnimationType.Generic;
+                importer.animationType = ModelImporterAnimationType.Human;
                 changed = true;
             }
-            if (importer.avatarSetup != ModelImporterAvatarSetup.NoAvatar)
+            if (importer.avatarSetup != ModelImporterAvatarSetup.CreateFromThisModel)
             {
-                importer.avatarSetup = ModelImporterAvatarSetup.NoAvatar;
+                importer.avatarSetup = ModelImporterAvatarSetup.CreateFromThisModel;
                 changed = true;
             }
             if (!importer.importAnimation)
@@ -837,122 +1054,9 @@ namespace Arkon.Editor
             return null;
         }
 
-        // Ossos do rig Mixamo do FBX e o caminho equivalente no rig Tripo do GLB.
-        private static readonly string[] MonsterSourceBones =
-        {
-            "mixamorig:Hips", "mixamorig:Spine", "mixamorig:Spine1", "mixamorig:Spine2",
-            "mixamorig:Neck", "mixamorig:Head",
-            "mixamorig:LeftShoulder", "mixamorig:LeftArm", "mixamorig:LeftForeArm", "mixamorig:LeftHand",
-            "mixamorig:RightShoulder", "mixamorig:RightArm", "mixamorig:RightForeArm", "mixamorig:RightHand",
-            "mixamorig:LeftUpLeg", "mixamorig:LeftLeg", "mixamorig:LeftFoot",
-            "mixamorig:RightUpLeg", "mixamorig:RightLeg", "mixamorig:RightFoot"
-        };
+        // ------------------------------------------------------- monster avatar
 
-        private static readonly string[] MonsterTargetBones =
-        {
-            "Root/Hip/Pelvis", "Root/Hip/Waist",
-            "Root/Hip/Waist/Spine01", "Root/Hip/Waist/Spine01/Spine02",
-            "Root/Hip/Waist/Spine01/Spine02/NeckTwist01",
-            "Root/Hip/Waist/Spine01/Spine02/NeckTwist01/NeckTwist02/Head",
-            "Root/Hip/Waist/Spine01/Spine02/L_Clavicle",
-            "Root/Hip/Waist/Spine01/Spine02/L_Clavicle/L_Upperarm",
-            "Root/Hip/Waist/Spine01/Spine02/L_Clavicle/L_Upperarm/L_Forearm",
-            "Root/Hip/Waist/Spine01/Spine02/L_Clavicle/L_Upperarm/L_Forearm/L_Hand",
-            "Root/Hip/Waist/Spine01/Spine02/R_Clavicle",
-            "Root/Hip/Waist/Spine01/Spine02/R_Clavicle/R_Upperarm",
-            "Root/Hip/Waist/Spine01/Spine02/R_Clavicle/R_Upperarm/R_Forearm",
-            "Root/Hip/Waist/Spine01/Spine02/R_Clavicle/R_Upperarm/R_Forearm/R_Hand",
-            "Root/Hip/Pelvis/L_Thigh", "Root/Hip/Pelvis/L_Thigh/L_Calf",
-            "Root/Hip/Pelvis/L_Thigh/L_Calf/L_Foot",
-            "Root/Hip/Pelvis/R_Thigh", "Root/Hip/Pelvis/R_Thigh/R_Calf",
-            "Root/Hip/Pelvis/R_Thigh/R_Calf/R_Foot"
-        };
-
-        private static AnimationClip BakeKeronClip(string fbxPath, string clipName, string outPath, bool loop)
-        {
-            var sourceClip = LoadMonsterClip(fbxPath, clipName);
-            var sourcePrefab = AssetDatabase.LoadAssetAtPath<GameObject>(fbxPath);
-            var targetPrefab = AssetDatabase.LoadAssetAtPath<GameObject>(MonsterModelPath);
-            if (sourceClip == null || sourcePrefab == null || targetPrefab == null) return null;
-
-            var source = Object.Instantiate(sourcePrefab);
-            var target = Object.Instantiate(targetPrefab);
-            source.transform.position = Vector3.zero;
-            target.transform.position = Vector3.zero;
-
-            int count = MonsterSourceBones.Length;
-            var sourceBones = new Transform[count];
-            var targetBones = new Transform[count];
-            var valid = new bool[count];
-            var sourceRest = new Quaternion[count];
-            var targetRest = new Quaternion[count];
-            for (int i = 0; i < count; i++)
-            {
-                sourceBones[i] = FindByName(source.transform, MonsterSourceBones[i]);
-                targetBones[i] = target.transform.Find(MonsterTargetBones[i]);
-                valid[i] = sourceBones[i] != null && targetBones[i] != null;
-                sourceRest[i] = sourceBones[i] != null ? sourceBones[i].localRotation : Quaternion.identity;
-                targetRest[i] = targetBones[i] != null ? targetBones[i].localRotation : Quaternion.identity;
-            }
-
-            const int fps = 30;
-            int frames = Mathf.Max(1, Mathf.CeilToInt(sourceClip.length * fps));
-            var keys = new Keyframe[count, 4][];
-            for (int i = 0; i < count; i++)
-                for (int c = 0; c < 4; c++)
-                    keys[i, c] = new Keyframe[frames + 1];
-
-            for (int f = 0; f <= frames; f++)
-            {
-                float time = Mathf.Min(sourceClip.length, f / (float)fps);
-                sourceClip.SampleAnimation(source, time);
-                for (int i = 0; i < count; i++)
-                {
-                    if (sourceBones[i] == null || targetBones[i] == null) continue;
-                    var delta = Quaternion.Inverse(sourceRest[i]) * sourceBones[i].localRotation;
-                    var rot = targetRest[i] * delta;
-                    keys[i, 0][f] = new Keyframe(time, rot.x);
-                    keys[i, 1][f] = new Keyframe(time, rot.y);
-                    keys[i, 2][f] = new Keyframe(time, rot.z);
-                    keys[i, 3][f] = new Keyframe(time, rot.w);
-                }
-            }
-
-            Object.DestroyImmediate(source);
-            Object.DestroyImmediate(target);
-
-            var clip = AssetDatabase.LoadAssetAtPath<AnimationClip>(outPath);
-            if (clip == null)
-            {
-                clip = new AnimationClip { frameRate = fps };
-                AssetDatabase.CreateAsset(clip, outPath);
-            }
-            foreach (var binding in AnimationUtility.GetCurveBindings(clip))
-                AnimationUtility.SetEditorCurve(clip, binding, null);
-            clip.frameRate = fps;
-
-            string[] components = { "localRotation.x", "localRotation.y", "localRotation.z", "localRotation.w" };
-            for (int i = 0; i < count; i++)
-            {
-                if (!valid[i]) continue;
-                for (int c = 0; c < 4; c++)
-                {
-                    var curve = new AnimationCurve(keys[i, c]);
-                    AnimationUtility.SetEditorCurve(clip,
-                        EditorCurveBinding.FloatCurve(MonsterTargetBones[i], typeof(Transform), components[c]), curve);
-                }
-            }
-
-            var settings = AnimationUtility.GetAnimationClipSettings(clip);
-            settings.loopTime = loop;
-            settings.startTime = 0f;
-            settings.stopTime = sourceClip.length;
-            AnimationUtility.SetAnimationClipSettings(clip, settings);
-            EditorUtility.SetDirty(clip);
-            AssetDatabase.SaveAssets();
-            return clip;
-        }
-
+        // Clipes Mixamo retargetados pelo Avatar do Keron (sem assar frames).
         private static void BuildMonsterController(AnimationClip walk, AnimationClip attack)
         {
             var controller = AssetDatabase.LoadAssetAtPath<UnityEditor.Animations.AnimatorController>(MonsterControllerPath);
@@ -1023,15 +1127,15 @@ namespace Arkon.Editor
         // ----------------------------------------------------------------- monsters
 
         // Troca o visual procedural pelo GLB do Keron, com material toon (contorno
-        // escuro e sombreamento em degraus) e os pés assentados em y = 0.
+        // escuro e sombreamento em degraus) e os pÃ©s assentados em y = 0.
         private static void AttachMonsterVisual(Transform visual, float targetHeight)
         {
             var prefab = AssetDatabase.LoadAssetAtPath<GameObject>(MonsterModelPath);
             var sourceSkin = prefab != null ? prefab.GetComponentInChildren<SkinnedMeshRenderer>(true) : null;
             if (prefab == null || sourceSkin == null || sourceSkin.sharedMesh == null)
             {
-                // Primeira importação do glTF pode ainda não ter as malhas quando a cena
-                // é reconstruída; força a importação síncrona antes de instanciar.
+                // Primeira importaÃ§Ã£o do glTF pode ainda nÃ£o ter as malhas quando a cena
+                // Ã© reconstruÃ­da; forÃ§a a importaÃ§Ã£o sÃ­ncrona antes de instanciar.
                 AssetDatabase.ImportAsset(MonsterModelPath,
                     ImportAssetOptions.ForceUpdate | ImportAssetOptions.ForceSynchronousImport);
                 prefab = AssetDatabase.LoadAssetAtPath<GameObject>(MonsterModelPath);
@@ -1068,7 +1172,7 @@ namespace Arkon.Editor
                 if (!hasBounds) { worldBounds = r.bounds; hasBounds = true; }
                 else worldBounds.Encapsulate(r.bounds);
             }
-            // As malhas do glTFast não expõem bounds no editor; usa os bounds do renderer.
+            // As malhas do glTFast nÃ£o expÃµem bounds no editor; usa os bounds do renderer.
             if (!hasBounds || worldBounds.size.y < 0.001f) return;
 
             float s = targetHeight / worldBounds.size.y;
@@ -1083,11 +1187,13 @@ namespace Arkon.Editor
                 if (skin != null) skin.updateWhenOffscreen = true;
             }
 
-            // Andar/atacar do Keron: clipes assados do FBX para este rig, sem Avatar.
+            // Andar/atacar do Keron: clipes Mixamo assados no rig Tripo (retarget no
+            // editor). Em runtime o Animator fica sem avatar, só tocando as curvas.
             var controller = AssetDatabase.LoadAssetAtPath<RuntimeAnimatorController>(MonsterControllerPath);
             if (controller != null)
             {
                 var animator = model.AddComponent<Animator>();
+                animator.avatar = null;
                 animator.runtimeAnimatorController = controller;
                 animator.applyRootMotion = false;
                 animator.cullingMode = AnimatorCullingMode.AlwaysAnimate;
@@ -1116,19 +1222,23 @@ namespace Arkon.Editor
             return mat;
         }
 
-        // Contorno fino e sombra clara: a textura do Keron j� � escura, ent�o o
+        // Contorno fino e sombra clara: a textura do Keron jï¿½ ï¿½ escura, entï¿½o o
         // contorno grosso virava uma silhueta preta estourada na tela.
         private static void ConfigureMonsterMaterial(Material mat)
         {
             var shader = Shader.Find("Arkon/ToonOutline");
             if (shader != null && mat.shader != shader) mat.shader = shader;
             mat.SetColor("_BaseColor", new Color(1.5f, 1.5f, 1.55f, 1f));
-            mat.SetColor("_Color", Color.white);
+            mat.SetColor("_Color", new Color(2.6f, 2.45f, 2.55f, 1f));
             mat.SetColor("_OutlineColor", new Color(0.06f, 0.05f, 0.07f, 1f));
             mat.SetFloat("_OutlineWidth", 0.010f);
-            mat.SetColor("_ShadowTint", new Color(0.72f, 0.74f, 0.84f, 1f));
-            mat.SetColor("_RimColor", new Color(0.08f, 0.06f, 0.03f, 1f));
-            mat.SetFloat("_RimPower", 3.4f);
+            mat.SetColor("_ShadowTint", new Color(0.88f, 0.86f, 1.00f, 1f));
+            mat.SetColor("_RimColor", new Color(0.30f, 0.26f, 0.40f, 1f));
+            mat.SetFloat("_RimPower", 2.8f);
+            // A textura do Keron é muito escura (média ~0.14): sem um mínimo de
+            // emissão ele vira silhueta preta na luz da cena.
+            mat.SetColor("_Emission", new Color(0.035f, 0.030f, 0.050f, 1f));
+            mat.SetFloat("_Saturation", 1.5f);
         }
 
         // ------------------------------------------------------------------ camera
@@ -1175,10 +1285,10 @@ namespace Arkon.Editor
             AssetDatabase.CreateAsset(profile, path);
 
             var bloom = profile.Add<Bloom>(true);
-            bloom.intensity.Override(0.62f);
-            bloom.threshold.Override(1.1f);
-            bloom.scatter.Override(0.7f);
-            bloom.tint.Override(new Color(1f, 0.86f, 0.7f));
+            bloom.intensity.Override(0.34f);
+            bloom.threshold.Override(1.42f);
+            bloom.scatter.Override(0.62f);
+            bloom.tint.Override(new Color(1f, 0.84f, 0.66f));
 
             var vignette = profile.Add<Vignette>(true);
             vignette.intensity.Override(0.5f);
@@ -1710,7 +1820,7 @@ namespace Arkon.Editor
         private static void SetTiling(Renderer r, float tx, float ty)
         {
             if (r == null) return;
-            // PropertyBlock não é serializado na cena: em play a textura voltava para
+            // PropertyBlock nÃ£o Ã© serializado na cena: em play a textura voltava para
             // tiling 1,1 e o piso mudava. Instancia o material e grava o tiling nele.
             var mat = r.material;
             if (mat == null) return;
@@ -1811,3 +1921,5 @@ namespace Arkon.Editor
         }
     }
 }
+
+
