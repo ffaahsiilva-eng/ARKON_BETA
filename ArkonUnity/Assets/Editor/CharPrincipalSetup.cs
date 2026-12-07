@@ -1,4 +1,4 @@
-﻿using System.Collections.Generic;
+﻿using System.IO;
 using UnityEditor;
 using UnityEditor.SceneManagement;
 using UnityEngine;
@@ -8,8 +8,17 @@ namespace Arkon.Editor
     public static class CharPrincipalSetup
     {
         private const string GlbPath = "Assets/Models/PersonagemAbobora.fbx";
+        private const string ControllerPath = "Assets/Animations/PlayerArkon.controller";
         private const string MaterialPath = "Assets/Materials/PlayerAboboraToon.mat";
         private const string TexturePath = "Assets/Textures/PersonagemAbobora_BaseColor.jpg";
+
+        // Clipes Mixamo retargetados para os ossos da abóbora.
+        private const string WalkFbx = "Assets/Animations/ExoGrayWalking.fbx";
+        private const string AttackFbx = "Assets/Animations/PlayerUppercut.fbx";
+        private const string IdleClipPath = "Assets/Animations/PlayerIdle.anim";
+        private const string WalkClipPath = "Assets/Animations/PlayerWalk.anim";
+        private const string AttackClipPath = "Assets/Animations/PlayerUppercut.anim";
+        private const int BakeFrameRate = 30;
 
         [MenuItem("Arkon/Setup CharPrincipal")]
         public static void Setup()
@@ -51,7 +60,7 @@ namespace Arkon.Editor
             model.transform.localRotation = Quaternion.Euler(0f, 90f, 0f);
             model.transform.localScale = Vector3.one;
 
-            // Sem animação: remove qualquer Animator que venha dentro do FBX.
+            // Remove Animator interno se existir; o Animator será recriado no modelo.
             var innerAnim = model.GetComponent<Animator>();
             if (innerAnim != null) Object.DestroyImmediate(innerAnim);
 
@@ -89,13 +98,32 @@ namespace Arkon.Editor
                 }
             }
 
-            // Animações removidas: o personagem fica na pose de repouso do FBX até
-            // uma nova animação ser montada.
+            // Retarget humanóide assado: o Unity converte o clipe Mixamo nas
+            // proporções/pose de repouso da abóbora (via Avatar) e o resultado é
+            // gravado em PlayerIdle/PlayerWalk/PlayerUppercut. Em runtime o
+            // Animator fica sem avatar, só tocando essas curvas — sem deformar o
+            // esqueleto.
+            EnsureHumanoidImport(WalkFbx);
+            var walkClip = BakeClip(WalkFbx, WalkClipPath, true);
+            var idleClip = BuildIdleClip(model, IdleClipPath);
+            EnsureHumanoidImport(AttackFbx);
+            var attackClip = BakeClip(AttackFbx, AttackClipPath, false);
+            var controller = BuildPlayerController(idleClip, walkClip, attackClip);
+
             var anim = model.GetComponent<Animator>();
-            if (anim != null) Object.DestroyImmediate(anim);
+            if (anim == null) anim = model.AddComponent<Animator>();
+            anim.avatar = null;
+            anim.runtimeAnimatorController = controller;
+            anim.applyRootMotion = false;
+            anim.cullingMode = AnimatorCullingMode.AlwaysAnimate;
+            anim.updateMode = AnimatorUpdateMode.Normal;
 
             var ap = player.GetComponent<Arkon.ArkonPlayer>();
             if (ap != null) ap.visualRoot = visual;
+
+            var drv = player.GetComponent<Arkon.PlayerAnimationDriver>();
+            if (drv == null) drv = player.AddComponent<Arkon.PlayerAnimationDriver>();
+            drv.visualRoot = visual;
 
             EditorUtility.SetDirty(player);
             EditorSceneManager.MarkSceneDirty(player.scene);
@@ -103,7 +131,176 @@ namespace Arkon.Editor
             if (!string.IsNullOrEmpty(player.scene.path))
                 EditorSceneManager.SaveScene(player.scene);
             AssetDatabase.SaveAssets();
-            Debug.Log("[CharPrincipalSetup] CharPrincipal configured (sem animação).");
+            Debug.Log("[CharPrincipalSetup] CharPrincipal configured! idle=" + (idleClip != null)
+                + " walk=" + (walkClip != null) + " attack=" + (attackClip != null)
+                + " controller=" + (controller != null));
+        }
+
+        // O FBX de animação do Mixamo precisa estar como Humanoid para o Unity
+        // retargetar o clipe nas proporções da abóbora durante a gravação.
+        private static void EnsureHumanoidImport(string fbxPath)
+        {
+            var importer = AssetImporter.GetAtPath(fbxPath) as ModelImporter;
+            if (importer == null)
+            {
+                Debug.LogError("[CharPrincipalSetup] Importer não encontrado para " + fbxPath);
+                return;
+            }
+
+            bool changed = false;
+            if (importer.animationType != ModelImporterAnimationType.Human)
+            {
+                importer.animationType = ModelImporterAnimationType.Human;
+                changed = true;
+            }
+            if (importer.avatarSetup != ModelImporterAvatarSetup.CreateFromThisModel)
+            {
+                importer.avatarSetup = ModelImporterAvatarSetup.CreateFromThisModel;
+                changed = true;
+            }
+            if (!importer.importAnimation)
+            {
+                importer.importAnimation = true;
+                changed = true;
+            }
+            if (importer.materialImportMode != ModelImporterMaterialImportMode.None)
+            {
+                importer.materialImportMode = ModelImporterMaterialImportMode.None;
+                changed = true;
+            }
+
+            if (changed) importer.SaveAndReimport();
+        }
+
+        private static AnimationClip LoadClip(string fbxPath)
+        {
+            foreach (var asset in AssetDatabase.LoadAllAssetsAtPath(fbxPath))
+            {
+                var clip = asset as AnimationClip;
+                if (clip != null && !clip.name.StartsWith("__preview")) return clip;
+            }
+            return null;
+        }
+
+        private static AnimationClip BakeClip(string fbxPath, string outPath, bool loop)
+        {
+            var source = LoadClip(fbxPath);
+            if (source == null)
+            {
+                Debug.LogWarning("[CharPrincipalSetup] Clipe não encontrado em " + fbxPath);
+                return null;
+            }
+            return HumanoidClipBaker.Bake(source, GlbPath, Arkon.ArkonHumanoidAvatar.RigKind.Abobora,
+                outPath, loop, BakeFrameRate);
+        }
+
+        // Pose de repouso do modelo em um clipe de 1s: o estado parado mantém a
+        // pose original e a transição de andar para parado continua suave.
+        private static AnimationClip BuildIdleClip(GameObject model, string outPath)
+        {
+            var old = AssetDatabase.LoadAssetAtPath<AnimationClip>(outPath);
+            if (old != null) AssetDatabase.DeleteAsset(outPath);
+
+            var clip = new AnimationClip { name = Path.GetFileNameWithoutExtension(outPath), frameRate = BakeFrameRate };
+            AssetDatabase.CreateAsset(clip, outPath);
+
+            foreach (var t in model.GetComponentsInChildren<Transform>(true))
+            {
+                if (t == model.transform) continue;
+
+                string path = AnimationUtility.CalculateTransformPath(t, model.transform);
+                Vector3 p = t.localPosition;
+                Quaternion q = t.localRotation;
+
+                SetConstantCurve(clip, path, "localPosition.x", p.x);
+                SetConstantCurve(clip, path, "localPosition.y", p.y);
+                SetConstantCurve(clip, path, "localPosition.z", p.z);
+                SetConstantCurve(clip, path, "localRotation.x", q.x);
+                SetConstantCurve(clip, path, "localRotation.y", q.y);
+                SetConstantCurve(clip, path, "localRotation.z", q.z);
+                SetConstantCurve(clip, path, "localRotation.w", q.w);
+            }
+
+            var settings = AnimationUtility.GetAnimationClipSettings(clip);
+            settings.loopTime = true;
+            settings.startTime = 0f;
+            settings.stopTime = 1f;
+            AnimationUtility.SetAnimationClipSettings(clip, settings);
+            EditorUtility.SetDirty(clip);
+            AssetDatabase.SaveAssets();
+            return clip;
+        }
+
+        private static void SetConstantCurve(AnimationClip clip, string path, string property, float value)
+        {
+            var curve = new AnimationCurve(new Keyframe(0f, value), new Keyframe(1f, value));
+            AnimationUtility.SetEditorCurve(clip,
+                EditorCurveBinding.FloatCurve(path, typeof(Transform), property), curve);
+        }
+
+        private static RuntimeAnimatorController BuildPlayerController(AnimationClip idle, AnimationClip walk, AnimationClip attack)
+        {
+            var controller = AssetDatabase.LoadAssetAtPath<UnityEditor.Animations.AnimatorController>(ControllerPath);
+            if (controller != null) AssetDatabase.DeleteAsset(ControllerPath);
+
+            controller = UnityEditor.Animations.AnimatorController.CreateAnimatorControllerAtPath(ControllerPath);
+            controller.AddParameter("Speed", AnimatorControllerParameterType.Float);
+            controller.AddParameter("Attack", AnimatorControllerParameterType.Trigger);
+
+            var machine = controller.layers[0].stateMachine;
+            var idleState = machine.AddState("Parado");
+            idleState.motion = idle;
+            idleState.writeDefaultValues = true;
+            var walkState = machine.AddState("Andando");
+            walkState.motion = walk;
+            walkState.writeDefaultValues = true;
+            machine.defaultState = idleState;
+
+            var toWalk = idleState.AddTransition(walkState);
+            toWalk.hasExitTime = false;
+            toWalk.duration = 0.15f;
+            toWalk.AddCondition(UnityEditor.Animations.AnimatorConditionMode.Greater, 0.1f, "Speed");
+
+            var toIdle = walkState.AddTransition(idleState);
+            toIdle.hasExitTime = false;
+            toIdle.duration = 0.15f;
+            toIdle.AddCondition(UnityEditor.Animations.AnimatorConditionMode.Less, 0.1f, "Speed");
+
+            // Uppercut sem arma: toca uma vez, do parado ou andando, e volta ao
+            // estado de locomoção quando o clipe termina.
+            if (attack != null)
+            {
+                var attackState = machine.AddState("Ataque");
+                attackState.motion = attack;
+                attackState.writeDefaultValues = true;
+                attackState.tag = "Attack";
+
+                var idleToAttack = idleState.AddTransition(attackState);
+                idleToAttack.hasExitTime = false;
+                idleToAttack.duration = 0.08f;
+                idleToAttack.AddCondition(UnityEditor.Animations.AnimatorConditionMode.If, 0f, "Attack");
+
+                var walkToAttack = walkState.AddTransition(attackState);
+                walkToAttack.hasExitTime = false;
+                walkToAttack.duration = 0.08f;
+                walkToAttack.AddCondition(UnityEditor.Animations.AnimatorConditionMode.If, 0f, "Attack");
+
+                var attackToIdle = attackState.AddTransition(idleState);
+                attackToIdle.hasExitTime = true;
+                attackToIdle.exitTime = 1f;
+                attackToIdle.duration = 0.12f;
+                attackToIdle.AddCondition(UnityEditor.Animations.AnimatorConditionMode.Less, 0.1f, "Speed");
+
+                var attackToWalk = attackState.AddTransition(walkState);
+                attackToWalk.hasExitTime = true;
+                attackToWalk.exitTime = 1f;
+                attackToWalk.duration = 0.12f;
+                attackToWalk.AddCondition(UnityEditor.Animations.AnimatorConditionMode.Greater, 0.1f, "Speed");
+            }
+
+            EditorUtility.SetDirty(controller);
+            AssetDatabase.SaveAssets();
+            return controller;
         }
 
         // Material toon do personagem: mantém a textura pintada do FBX e aplica
