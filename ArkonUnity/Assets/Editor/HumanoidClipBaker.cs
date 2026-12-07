@@ -34,7 +34,8 @@ namespace Arkon.Editor
                 return null;
             }
 
-            var animator = target.AddComponent<Animator>();
+            var animator = target.GetComponent<Animator>();
+            if (animator == null) animator = target.AddComponent<Animator>();
             animator.avatar = avatar;
             animator.applyRootMotion = false;
             animator.cullingMode = AnimatorCullingMode.AlwaysAnimate;

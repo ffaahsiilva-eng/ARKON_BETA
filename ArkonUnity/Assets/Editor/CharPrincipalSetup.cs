@@ -7,14 +7,13 @@ namespace Arkon.Editor
 {
     public static class CharPrincipalSetup
     {
-        private const string GlbPath = "Assets/Models/PersonagemAbobora.fbx";
+        private const string GlbPath = "Assets/Models/CharPrincipalTripo.fbx";
         private const string ControllerPath = "Assets/Animations/PlayerArkon.controller";
-        private const string MaterialPath = "Assets/Materials/PlayerAboboraToon.mat";
-        private const string TexturePath = "Assets/Textures/PersonagemAbobora_BaseColor.jpg";
+        private const string MaterialPath = "Assets/Materials/PlayerTripoToon.mat";
+        private const string TexturePath = "Assets/Textures/tripo_rgb_1a682dc3-88cf-4897-ab23-9acac751cd78.jpg";
 
-        // Clipes Mixamo retargetados para os ossos da abóbora.
+        // Clipes Mixamo retargetados para os ossos do personagem.
         private const string WalkFbx = "Assets/Animations/ExoGrayWalking.fbx";
-        private const string AttackFbx = "Assets/Animations/PlayerUppercut.fbx";
         private const string IdleClipPath = "Assets/Animations/PlayerIdle.anim";
         private const string WalkClipPath = "Assets/Animations/PlayerWalk.anim";
         private const string AttackClipPath = "Assets/Animations/PlayerUppercut.anim";
@@ -46,18 +45,20 @@ namespace Arkon.Editor
                     Object.DestroyImmediate(ch.gameObject);
             }
 
+            EnsurePlayerImport();
+
             var glb = AssetDatabase.LoadAssetAtPath<GameObject>(GlbPath);
             if (glb == null)
             {
-                Debug.LogError("[CharPrincipalSetup] PersonagemAbobora.fbx not found.");
+                Debug.LogError("[CharPrincipalSetup] Modelo não encontrado em " + GlbPath);
                 return;
             }
 
             var model = (GameObject)PrefabUtility.InstantiatePrefab(glb, visual);
             model.name = "CharPrincipalModel";
             model.transform.localPosition = Vector3.zero;
-            // O personagem abóbora olha para -X; +90° em Y alinha a frente para +Z dentro de Visual
-            model.transform.localRotation = Quaternion.Euler(0f, 90f, 0f);
+            // Tripo/Mixamo exporta o rig já alinhado com +Z na frente.
+            model.transform.localRotation = Quaternion.identity;
             model.transform.localScale = Vector3.one;
 
             // Remove Animator interno se existir; o Animator será recriado no modelo.
@@ -98,16 +99,15 @@ namespace Arkon.Editor
                 }
             }
 
-            // Retarget humanóide assado: o Unity converte o clipe Mixamo nas
-            // proporções/pose de repouso da abóbora (via Avatar) e o resultado é
-            // gravado em PlayerIdle/PlayerWalk/PlayerUppercut. Em runtime o
+            // Retarget humanóide assado: o Unity converte os clipes Mixamo nas
+            // proporções/pose de repouso do personagem (via Avatar) e o resultado
+            // é gravado em PlayerIdle/PlayerWalk/PlayerUppercut. Em runtime o
             // Animator fica sem avatar, só tocando essas curvas — sem deformar o
             // esqueleto.
             EnsureHumanoidImport(WalkFbx);
             var walkClip = BakeClip(WalkFbx, WalkClipPath, true);
             var idleClip = BuildIdleClip(model, IdleClipPath);
-            EnsureHumanoidImport(AttackFbx);
-            var attackClip = BakeClip(AttackFbx, AttackClipPath, false);
+            var attackClip = BakeClip(GlbPath, AttackClipPath, false);
             var controller = BuildPlayerController(idleClip, walkClip, attackClip);
 
             var anim = model.GetComponent<Animator>();
@@ -136,8 +136,53 @@ namespace Arkon.Editor
                 + " controller=" + (controller != null));
         }
 
+        // Modelo do jogador: humanóide com avatar próprio para o retarget do Mixamo,
+        // materiais/textura importados para o toon.
+        private static void EnsurePlayerImport()
+        {
+            var importer = AssetImporter.GetAtPath(GlbPath) as ModelImporter;
+            if (importer == null)
+            {
+                Debug.LogError("[CharPrincipalSetup] Importer não encontrado para " + GlbPath);
+                return;
+            }
+
+            bool changed = false;
+            if (importer.animationType != ModelImporterAnimationType.Human)
+            {
+                importer.animationType = ModelImporterAnimationType.Human;
+                changed = true;
+            }
+            if (importer.avatarSetup != ModelImporterAvatarSetup.CreateFromThisModel)
+            {
+                importer.avatarSetup = ModelImporterAvatarSetup.CreateFromThisModel;
+                changed = true;
+            }
+            if (!importer.importAnimation)
+            {
+                importer.importAnimation = true;
+                changed = true;
+            }
+            if (importer.materialImportMode != ModelImporterMaterialImportMode.ImportStandard)
+            {
+                importer.materialImportMode = ModelImporterMaterialImportMode.ImportStandard;
+                changed = true;
+            }
+
+            if (changed) importer.SaveAndReimport();
+
+            // Textura embutida no FBX: extrai uma vez para o material toon.
+            if (AssetDatabase.LoadAssetAtPath<Texture2D>(TexturePath) == null)
+            {
+                if (!AssetDatabase.IsValidFolder("Assets/Textures"))
+                    AssetDatabase.CreateFolder("Assets", "Textures");
+                importer.ExtractTextures("Assets/Textures");
+                AssetDatabase.Refresh();
+            }
+        }
+
         // O FBX de animação do Mixamo precisa estar como Humanoid para o Unity
-        // retargetar o clipe nas proporções da abóbora durante a gravação.
+        // retargetar o clipe nas proporções do personagem durante a gravação.
         private static void EnsureHumanoidImport(string fbxPath)
         {
             var importer = AssetImporter.GetAtPath(fbxPath) as ModelImporter;
@@ -315,12 +360,18 @@ namespace Arkon.Editor
             {
                 if (!AssetDatabase.IsValidFolder("Assets/Materials"))
                     AssetDatabase.CreateFolder("Assets", "Materials");
-                mat = new Material(shader) { name = "PlayerAboboraToon" };
+                mat = new Material(shader) { name = "PlayerTripoToon" };
                 AssetDatabase.CreateAsset(mat, MaterialPath);
             }
 
             mat.shader = shader;
             var tex = AssetDatabase.LoadAssetAtPath<Texture2D>(TexturePath);
+            if (tex == null)
+            {
+                var glb = AssetDatabase.LoadAssetAtPath<GameObject>(GlbPath);
+                var smr = glb != null ? glb.GetComponentInChildren<SkinnedMeshRenderer>(true) : null;
+                if (smr != null && smr.sharedMaterial != null) tex = smr.sharedMaterial.mainTexture as Texture2D;
+            }
             if (tex != null)
             {
                 mat.SetTexture("_BaseMap", tex);

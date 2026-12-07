@@ -12,8 +12,13 @@ namespace Arkon
         public ArkonHUD hud;
 
         private ArkonPlayer _player;
+        private Animator _animator;
+        private InventoryUI _inventory;
         private float _slashCooldown;
         private float _lanceCooldown;
+
+        private const string AttackTrigger = "Attack";
+        private const string AttackStateTag = "Attack";
 
         private bool _despertarActive;
         private float _despertarTimer;
@@ -24,6 +29,8 @@ namespace Arkon
         private void Start()
         {
             _player = GetComponent<ArkonPlayer>();
+            _animator = GetComponentInChildren<Animator>(true);
+            _inventory = GetComponent<InventoryUI>();
             if (despertarCircleObj != null) despertarCircleObj.SetActive(false);
             if (despertarLight != null) despertarLight.enabled = false;
             if (hud != null) hud.UpdateDespertar(false, 0f, 0f);
@@ -102,6 +109,7 @@ namespace Arkon
         private void TriggerSlash()
         {
             _slashCooldown = 0.34f;
+            PlayUnarmedAttack();
             Vector3 dir = _player.AimDirection;
             float dmg = IsInsideDespertar(transform.position) ? 26f : 20f;
 
@@ -119,6 +127,16 @@ namespace Arkon
                     enemy.TakeDamage(dmg, transform.position, 4f);
                 }
             }
+        }
+
+        // Uppercut desarmado: só toca com o slot de arma vazio e não reinicia
+        // enquanto o golpe anterior está em execução.
+        private void PlayUnarmedAttack()
+        {
+            if (_animator == null) return;
+            if (_inventory != null && _inventory.IsWeaponEquipped) return;
+            if (_animator.GetCurrentAnimatorStateInfo(0).IsTag(AttackStateTag)) return;
+            _animator.SetTrigger(AttackTrigger);
         }
 
         private void TriggerLance()

@@ -216,6 +216,9 @@ namespace Arkon
             }
         }
 
+        /// <summary>Slot 1 é o de ARMA; vazio = ataque desarmado.</summary>
+        public bool IsWeaponEquipped => _equipped[1] != null;
+
         private void Equip(ItemDef item)
         {
             if (item == null || item.slot < 0 || item.slot >= _equipped.Length) return;

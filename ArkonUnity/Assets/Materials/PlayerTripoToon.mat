@@ -7,7 +7,7 @@ Material:
   m_CorrespondingSourceObject: {fileID: 0}
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
-  m_Name: PlayerAboboraToon
+  m_Name: PlayerTripoToon
   m_Shader: {fileID: 4800000, guid: f8e95b5e2c959f44b9d4896f0dfc798b, type: 3}
   m_Parent: {fileID: 0}
   m_ModifiedSerializedProperties: 0
@@ -24,11 +24,11 @@ Material:
     serializedVersion: 3
     m_TexEnvs:
     - _BaseMap:
-        m_Texture: {fileID: 2800000, guid: 90a3848194970e9488a3a17b6e4fa24a, type: 3}
+        m_Texture: {fileID: 2800000, guid: 13d4d2e06f0ebf44481bea85b7629d5f, type: 3}
         m_Scale: {x: 1, y: 1}
         m_Offset: {x: 0, y: 0}
     - _MainTex:
-        m_Texture: {fileID: 2800000, guid: 90a3848194970e9488a3a17b6e4fa24a, type: 3}
+        m_Texture: {fileID: 2800000, guid: 13d4d2e06f0ebf44481bea85b7629d5f, type: 3}
         m_Scale: {x: 1, y: 1}
         m_Offset: {x: 0, y: 0}
     m_Ints: []
