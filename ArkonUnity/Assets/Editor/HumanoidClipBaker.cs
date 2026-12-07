@@ -51,6 +51,20 @@ namespace Arkon.Editor
             foreach (var t in all)
                 if (t != target.transform) bones.Add(t);
 
+            // Pose de repouso + sola de referência, antes de qualquer clipe entrar.
+            var restRot = new Quaternion[bones.Count];
+            var restPos = new Vector3[bones.Count];
+            for (int i = 0; i < bones.Count; i++)
+            {
+                restRot[i] = bones[i].localRotation;
+                restPos[i] = bones[i].localPosition;
+            }
+            var skinned = target.GetComponentsInChildren<SkinnedMeshRenderer>(true);
+            var probeMesh = new Mesh();
+            float restSole = float.MaxValue;
+            foreach (var smr in skinned)
+                restSole = Mathf.Min(restSole, LowestPoint(smr, probeMesh));
+
             int frames = Mathf.Max(1, Mathf.RoundToInt(sourceClip.length * frameRate));
             var rotSamples = new Quaternion[bones.Count][];
             var posSamples = new Vector3[bones.Count][];
@@ -73,26 +87,56 @@ namespace Arkon.Editor
 
             // O clipe Mixamo carrega a translação do quadril (anda para frente).
             // O Animator em runtime não usa root motion, então essa translação
-            // viraria um deslize e um "salto" a cada loop: mantém só o balanço
-            // vertical e zera o deslocamento horizontal.
-            if (!keepRootMotion)
-            {
-                int hips = -1;
-                for (int i = 0; i < bones.Count; i++)
-                    if (bones[i].name.EndsWith("Hips")) { hips = i; break; }
+            // viraria um deslize e um "salto" a cada loop: remove só a parte
+            // horizontal do movimento (no espaço do pai, seja qual for o eixo
+            // vertical do rig) e mantém o balanço para cima e para baixo.
+            int hips = -1;
+            for (int i = 0; i < bones.Count; i++)
+                if (bones[i].name.EndsWith("Hips")) { hips = i; break; }
 
-                if (hips >= 0)
+            if (!keepRootMotion && hips >= 0 && bones[hips].parent != null)
+            {
+                Quaternion toParent = Quaternion.Inverse(bones[hips].parent.rotation);
+                Vector3 first = posSamples[hips][0];
+                for (int f = 1; f <= frames; f++)
                 {
-                    Vector3 first = posSamples[hips][0];
-                    for (int f = 1; f <= frames; f++)
-                    {
-                        Vector3 p = posSamples[hips][f];
-                        p.x = first.x;
-                        p.z = first.z;
-                        posSamples[hips][f] = p;
-                    }
+                    Vector3 world = bones[hips].parent.rotation * (posSamples[hips][f] - first);
+                    Vector3 local = toParent * new Vector3(0f, world.y, 0f);
+                    posSamples[hips][f] = first + local;
                 }
             }
+
+            // Chão: se algum frame afunda abaixo da sola da pose de repouso,
+            // sobe o quadril do clipe inteiro por essa diferença. Vale para pose
+            // agachada de ataque, passada larga ou rig com eixos trocados.
+            if (skinned.Length > 0 && hips >= 0 && bones[hips].parent != null)
+            {
+                float clipSole = float.MaxValue;
+                int steps = Mathf.Min(12, frames);
+                for (int s = 0; s <= steps; s++)
+                {
+                    int frame = Mathf.RoundToInt(frames * (s / (float)steps));
+                    for (int i = 0; i < bones.Count; i++)
+                    {
+                        bones[i].localRotation = rotSamples[i][frame];
+                        bones[i].localPosition = posSamples[i][frame];
+                    }
+                    foreach (var smr in skinned)
+                        clipSole = Mathf.Min(clipSole, LowestPoint(smr, probeMesh));
+                }
+
+                float lift = restSole - clipSole;
+                if (lift > 0.0005f)
+                {
+                    Quaternion toParent = Quaternion.Inverse(bones[hips].parent.rotation);
+                    Vector3 up = toParent * new Vector3(0f, lift, 0f);
+                    // Frame 0 também sobe, senão o loop começa com um quadro afundado.
+                    for (int f = 0; f <= frames; f++)
+                        posSamples[hips][f] += up;
+                }
+            }
+
+            Object.DestroyImmediate(probeMesh);
 
             var clip = AssetDatabase.LoadAssetAtPath<AnimationClip>(outPath);
             if (clip != null) AssetDatabase.DeleteAsset(outPath);
@@ -141,6 +185,22 @@ namespace Arkon.Editor
             return clip;
         }
 
+        // Ponto mais baixo da malha vestida (mundo), para assentar o clipe no chão.
+        private static float LowestPoint(SkinnedMeshRenderer smr, Mesh mesh)
+        {
+            if (smr == null || smr.sharedMesh == null) return float.MaxValue;
+            smr.BakeMesh(mesh);
+            var verts = mesh.vertices;
+            Matrix4x4 m = smr.transform.localToWorldMatrix;
+            float min = float.MaxValue;
+            for (int i = 0; i < verts.Length; i++)
+            {
+                float y = m.MultiplyPoint3x4(verts[i]).y;
+                if (y < min) min = y;
+            }
+            return min;
+        }
+
         private static float Component(Quaternion q, int c)
         {
             if (c == 0) return q.x;
@@ -148,7 +208,6 @@ namespace Arkon.Editor
             if (c == 2) return q.z;
             return q.w;
         }
-
         private static float Component(Vector3 v, int c)
         {
             if (c == 0) return v.x;

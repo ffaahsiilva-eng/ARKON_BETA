@@ -14,8 +14,13 @@ namespace Arkon.Editor
     {
         public const string ModelPath = "Assets/Models/MonstroCh30.fbx";
         public const string MaterialPath = "Assets/Materials/MonstroCh30Toon.mat";
+        public const string MaterialPathBody = "Assets/Materials/MonstroCh30BodyToon.mat";
         public const string ControllerPath = "Assets/Animations/MonsterCh30.controller";
         public const string TexturePath = "Assets/Textures/Ch30_1002_Diffuse.png";
+        // O Ch30 tem duas malhas (submeshes) com atlas distintos: o corpo/cabeça
+        // usa o 1001 e o resto o 1002. Faltando um deles, aquela parte cai no
+        // material branco do importador.
+        public const string TexturePathBody = "Assets/Textures/Ch30_1001_Diffuse.png";
 
         private const string WalkFbx = "Assets/Animations/MonsterWalkSource.fbx";
         private const string AttackFbx = "Assets/Animations/MonsterAttackSource.fbx";
@@ -28,6 +33,10 @@ namespace Arkon.Editor
         // O clipe de caminhada anda 1,29 m em 4,03 s (0,32 m/s). Andar nessa
         // velocidade mantém cada passo do monstro casado com o chão, sem deslizar.
         public const float WalkSpeed = 0.34f;
+        // O golpe toca acelerado para o dano sair mais cedo.
+        public const float AttackSpeed = 1.2f;
+        // Fração do golpe em que o dano entra (braço descendo).
+        public const float AttackHitFraction = 0.68f;
 
         /// <summary>Duração do alerta (detecção) em segundos.</summary>
         public static float AlertLength => ClipLength(AlertClipPath);
@@ -85,8 +94,8 @@ namespace Arkon.Editor
 
                 ai.animator = animator;
                 ai.alertDuration = AlertLength;
-                ai.attackDuration = AttackLength;
-                ai.attackHitFraction = 0.78f;
+                ai.attackDuration = AttackLength / AttackSpeed;
+                ai.attackHitFraction = AttackHitFraction;
                 // Passo do clipe e velocidade do corpo na mesma medida.
                 ai.moveSpeed = WalkSpeed;
                 ai.patrolSpeed = WalkSpeed;
@@ -120,10 +129,20 @@ namespace Arkon.Editor
             model.transform.localScale = Vector3.one;
 
             var renderers = model.GetComponentsInChildren<Renderer>(true);
-            var material = EnsureMaterial();
             foreach (var r in renderers)
             {
-                if (material != null) r.sharedMaterial = material;
+                // A malha do Ch30 tem dois submeshes com atlas diferentes (1001 e
+                // 1002). Preencher todos os slots evita que o segundo submesh fique
+                // com o material branco do importador.
+                var sources = r.sharedMaterials;
+                int slots = Mathf.Max(1, sources.Length);
+                var mats = new Material[slots];
+                for (int i = 0; i < slots; i++)
+                {
+                    var src = sources.Length > i ? sources[i] : null;
+                    mats[i] = EnsureMaterial(src != null ? src.mainTexture : null);
+                }
+                r.sharedMaterials = mats;
                 r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.On;
                 r.receiveShadows = true;
                 var skin = r as SkinnedMeshRenderer;
@@ -260,14 +279,11 @@ namespace Arkon.Editor
         }
 
         // Parado: primeira pose do alerta gravada como pose fixa em loop de 1s.
+        // Copia os valores das curvas em t = 0 (SampleAnimation não aplica a pose
+        // nos rigs Mixamo deste projeto) e achata em duas chaves.
         private static AnimationClip BuildPoseClip(AnimationClip source, string outPath)
         {
-            var prefab = AssetDatabase.LoadAssetAtPath<GameObject>(ModelPath);
-            if (source == null || prefab == null) return null;
-
-            var temp = Object.Instantiate(prefab);
-            temp.transform.position = Vector3.zero;
-            source.SampleAnimation(temp, 0f);
+            if (source == null) return null;
 
             var existing = AssetDatabase.LoadAssetAtPath<AnimationClip>(outPath);
             if (existing != null) AssetDatabase.DeleteAsset(outPath);
@@ -275,19 +291,13 @@ namespace Arkon.Editor
             var clip = new AnimationClip { name = System.IO.Path.GetFileNameWithoutExtension(outPath), frameRate = BakeFrameRate };
             AssetDatabase.CreateAsset(clip, outPath);
 
-            foreach (var t in temp.GetComponentsInChildren<Transform>(true))
+            foreach (var binding in AnimationUtility.GetCurveBindings(source))
             {
-                if (t == temp.transform) continue;
-                string path = AnimationUtility.CalculateTransformPath(t, temp.transform);
-                Vector3 p = t.localPosition;
-                Quaternion q = t.localRotation;
-                SetConstantCurve(clip, path, "localPosition.x", p.x);
-                SetConstantCurve(clip, path, "localPosition.y", p.y);
-                SetConstantCurve(clip, path, "localPosition.z", p.z);
-                SetConstantCurve(clip, path, "localRotation.x", q.x);
-                SetConstantCurve(clip, path, "localRotation.y", q.y);
-                SetConstantCurve(clip, path, "localRotation.z", q.z);
-                SetConstantCurve(clip, path, "localRotation.w", q.w);
+                var curve = AnimationUtility.GetEditorCurve(source, binding);
+                if (curve == null || curve.length == 0) continue;
+                float v = curve.Evaluate(0f);
+                var flat = new AnimationCurve(new Keyframe(0f, v), new Keyframe(1f, v));
+                AnimationUtility.SetEditorCurve(clip, binding, flat);
             }
 
             var settings = AnimationUtility.GetAnimationClipSettings(clip);
@@ -298,15 +308,7 @@ namespace Arkon.Editor
             EditorUtility.SetDirty(clip);
             AssetDatabase.SaveAssets();
 
-            Object.DestroyImmediate(temp);
             return clip;
-        }
-
-        private static void SetConstantCurve(AnimationClip clip, string path, string property, float value)
-        {
-            var curve = new AnimationCurve(new Keyframe(0f, value), new Keyframe(1f, value));
-            AnimationUtility.SetEditorCurve(clip,
-                EditorCurveBinding.FloatCurve(path, typeof(Transform), property), curve);
         }
 
         private static RuntimeAnimatorController BuildController(AnimationClip idle, AnimationClip alert,
@@ -327,6 +329,7 @@ namespace Arkon.Editor
             var alertState = AddState(machine, "Alerta", alert);
             var walkState = AddState(machine, "Andando", walk);
             var attackState = AddState(machine, "Ataque", attack);
+            attackState.speed = AttackSpeed;
             machine.defaultState = idleState;
 
             // Locomoção normal.
@@ -397,21 +400,28 @@ namespace Arkon.Editor
         }
 
         // Material toon do monstro: mesma receita escura do Keron, contorno fino.
-        private static Material EnsureMaterial()
+        // Um material por atlas (1001 corpo, 1002 restante), escolhido pela textura
+        // original do slot, para nenhuma parte herdar o branco do importador.
+        private static Material EnsureMaterial(Texture sourceTex)
         {
             var shader = Shader.Find("Arkon/ToonOutline");
             if (shader == null) return null;
 
-            var mat = AssetDatabase.LoadAssetAtPath<Material>(MaterialPath);
+            bool body = sourceTex != null && sourceTex.name.Contains("1001");
+            string matPath = body ? MaterialPathBody : MaterialPath;
+            string texPath = body ? TexturePathBody : TexturePath;
+
+            var mat = AssetDatabase.LoadAssetAtPath<Material>(matPath);
             if (mat == null)
             {
-                mat = new Material(shader) { name = "MonstroCh30Toon" };
-                AssetDatabase.CreateAsset(mat, MaterialPath);
+                mat = new Material(shader) { name = body ? "MonstroCh30BodyToon" : "MonstroCh30Toon" };
+                AssetDatabase.CreateAsset(mat, matPath);
             }
             mat.shader = shader;
 
-            var tex = AssetDatabase.LoadAssetAtPath<Texture2D>(TexturePath);
-            if (tex == null)
+            var tex = AssetDatabase.LoadAssetAtPath<Texture2D>(texPath);
+            if (tex == null) tex = sourceTex as Texture2D;
+            if (tex == null && !body)
             {
                 var prefab = AssetDatabase.LoadAssetAtPath<GameObject>(ModelPath);
                 var smr = prefab != null ? prefab.GetComponentInChildren<SkinnedMeshRenderer>(true) : null;
