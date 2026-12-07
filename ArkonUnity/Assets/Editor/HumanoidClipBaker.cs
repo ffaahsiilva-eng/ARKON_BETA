@@ -18,7 +18,8 @@ namespace Arkon.Editor
             ArkonHumanoidAvatar.RigKind kind,
             string outPath,
             bool loop,
-            int frameRate)
+            int frameRate,
+            bool useTargetAvatar = false)
         {
             var prefab = AssetDatabase.LoadAssetAtPath<GameObject>(targetModelPath);
             if (sourceClip == null || prefab == null) return null;
@@ -26,7 +27,13 @@ namespace Arkon.Editor
             var target = Object.Instantiate(prefab);
             target.transform.position = Vector3.zero;
 
-            var avatar = ArkonHumanoidAvatar.Build(target, kind);
+            // Clipe do mesmo rig do modelo: o avatar importado conhece os eixos
+            // reais dos ossos e reproduz a animação sem distorcer joelhos/ombros.
+            // O avatar sintético fica para clipes de rigs diferentes.
+            var animator = target.GetComponent<Animator>();
+            if (animator == null) animator = target.AddComponent<Animator>();
+            var avatar = useTargetAvatar ? animator.avatar : null;
+            if (avatar == null) avatar = ArkonHumanoidAvatar.Build(target, kind);
             if (avatar == null)
             {
                 Object.DestroyImmediate(target);
@@ -34,8 +41,6 @@ namespace Arkon.Editor
                 return null;
             }
 
-            var animator = target.GetComponent<Animator>();
-            if (animator == null) animator = target.AddComponent<Animator>();
             animator.avatar = avatar;
             animator.applyRootMotion = false;
             animator.cullingMode = AnimatorCullingMode.AlwaysAnimate;

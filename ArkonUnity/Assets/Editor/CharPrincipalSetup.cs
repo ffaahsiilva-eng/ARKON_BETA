@@ -13,11 +13,16 @@ namespace Arkon.Editor
         private const string TexturePath = "Assets/Textures/tripo_rgb_1a682dc3-88cf-4897-ab23-9acac751cd78.jpg";
 
         // Clipes Mixamo retargetados para os ossos do personagem.
-        private const string WalkFbx = "Assets/Animations/ExoGrayWalking.fbx";
+        private const string WalkFbx = "Assets/Animations/PlayerWalkSource.fbx";
+        private const string IdleFbx = "Assets/Animations/PlayerIdleSource.fbx";
+        private const string SwordFbx = "Assets/Animations/PlayerSwordAttackSource.fbx";
         private const string IdleClipPath = "Assets/Animations/PlayerIdle.anim";
         private const string WalkClipPath = "Assets/Animations/PlayerWalk.anim";
         private const string AttackClipPath = "Assets/Animations/PlayerUppercut.anim";
+        private const string SwordClipPath = "Assets/Animations/PlayerSwordAttack.anim";
         private const int BakeFrameRate = 30;
+        // Idle é lento e longo: 12 fps mantém a suavidade com uma fração dos keys.
+        private const int IdleBakeFrameRate = 12;
 
         [MenuItem("Arkon/Setup CharPrincipal")]
         public static void Setup()
@@ -105,10 +110,14 @@ namespace Arkon.Editor
             // Animator fica sem avatar, só tocando essas curvas — sem deformar o
             // esqueleto.
             EnsureHumanoidImport(WalkFbx);
-            var walkClip = BakeClip(WalkFbx, WalkClipPath, true);
-            var idleClip = BuildIdleClip(model, IdleClipPath);
-            var attackClip = BakeClip(GlbPath, AttackClipPath, false);
-            var controller = BuildPlayerController(idleClip, walkClip, attackClip);
+            var walkClip = BakeClip(WalkFbx, WalkClipPath, true, BakeFrameRate);
+            EnsureHumanoidImport(IdleFbx);
+            var idleClip = BakeClip(IdleFbx, IdleClipPath, true, IdleBakeFrameRate);
+            if (idleClip == null) idleClip = BuildIdleClip(model, IdleClipPath);
+            var attackClip = BakeClip(GlbPath, AttackClipPath, false, BakeFrameRate);
+            EnsureHumanoidImport(SwordFbx);
+            var swordClip = BakeClip(SwordFbx, SwordClipPath, false, BakeFrameRate);
+            var controller = BuildPlayerController(idleClip, walkClip, attackClip, swordClip);
 
             var anim = model.GetComponent<Animator>();
             if (anim == null) anim = model.AddComponent<Animator>();
@@ -133,7 +142,7 @@ namespace Arkon.Editor
             AssetDatabase.SaveAssets();
             Debug.Log("[CharPrincipalSetup] CharPrincipal configured! idle=" + (idleClip != null)
                 + " walk=" + (walkClip != null) + " attack=" + (attackClip != null)
-                + " controller=" + (controller != null));
+                + " sword=" + (swordClip != null) + " controller=" + (controller != null));
         }
 
         // Modelo do jogador: humanóide com avatar próprio para o retarget do Mixamo,
@@ -227,7 +236,7 @@ namespace Arkon.Editor
             return null;
         }
 
-        private static AnimationClip BakeClip(string fbxPath, string outPath, bool loop)
+        private static AnimationClip BakeClip(string fbxPath, string outPath, bool loop, int frameRate)
         {
             var source = LoadClip(fbxPath);
             if (source == null)
@@ -236,7 +245,7 @@ namespace Arkon.Editor
                 return null;
             }
             return HumanoidClipBaker.Bake(source, GlbPath, Arkon.ArkonHumanoidAvatar.RigKind.Abobora,
-                outPath, loop, BakeFrameRate);
+                outPath, loop, frameRate, true);
         }
 
         // Pose de repouso do modelo em um clipe de 1s: o estado parado mantém a
@@ -283,7 +292,7 @@ namespace Arkon.Editor
                 EditorCurveBinding.FloatCurve(path, typeof(Transform), property), curve);
         }
 
-        private static RuntimeAnimatorController BuildPlayerController(AnimationClip idle, AnimationClip walk, AnimationClip attack)
+        private static RuntimeAnimatorController BuildPlayerController(AnimationClip idle, AnimationClip walk, AnimationClip attack, AnimationClip sword)
         {
             var controller = AssetDatabase.LoadAssetAtPath<UnityEditor.Animations.AnimatorController>(ControllerPath);
             if (controller != null) AssetDatabase.DeleteAsset(ControllerPath);
@@ -291,6 +300,7 @@ namespace Arkon.Editor
             controller = UnityEditor.Animations.AnimatorController.CreateAnimatorControllerAtPath(ControllerPath);
             controller.AddParameter("Speed", AnimatorControllerParameterType.Float);
             controller.AddParameter("Attack", AnimatorControllerParameterType.Trigger);
+            controller.AddParameter("AttackSword", AnimatorControllerParameterType.Trigger);
 
             var machine = controller.layers[0].stateMachine;
             var idleState = machine.AddState("Parado");
@@ -311,41 +321,48 @@ namespace Arkon.Editor
             toIdle.duration = 0.15f;
             toIdle.AddCondition(UnityEditor.Animations.AnimatorConditionMode.Less, 0.1f, "Speed");
 
-            // Uppercut sem arma: toca uma vez, do parado ou andando, e volta ao
-            // estado de locomoção quando o clipe termina.
+            // Cada golpe toca uma vez, do parado ou andando, e volta ao estado de
+            // locomoção quando o clipe termina.
             if (attack != null)
-            {
-                var attackState = machine.AddState("Ataque");
-                attackState.motion = attack;
-                attackState.writeDefaultValues = true;
-                attackState.tag = "Attack";
-
-                var idleToAttack = idleState.AddTransition(attackState);
-                idleToAttack.hasExitTime = false;
-                idleToAttack.duration = 0.08f;
-                idleToAttack.AddCondition(UnityEditor.Animations.AnimatorConditionMode.If, 0f, "Attack");
-
-                var walkToAttack = walkState.AddTransition(attackState);
-                walkToAttack.hasExitTime = false;
-                walkToAttack.duration = 0.08f;
-                walkToAttack.AddCondition(UnityEditor.Animations.AnimatorConditionMode.If, 0f, "Attack");
-
-                var attackToIdle = attackState.AddTransition(idleState);
-                attackToIdle.hasExitTime = true;
-                attackToIdle.exitTime = 1f;
-                attackToIdle.duration = 0.12f;
-                attackToIdle.AddCondition(UnityEditor.Animations.AnimatorConditionMode.Less, 0.1f, "Speed");
-
-                var attackToWalk = attackState.AddTransition(walkState);
-                attackToWalk.hasExitTime = true;
-                attackToWalk.exitTime = 1f;
-                attackToWalk.duration = 0.12f;
-                attackToWalk.AddCondition(UnityEditor.Animations.AnimatorConditionMode.Greater, 0.1f, "Speed");
-            }
+                AddAttackState(machine, idleState, walkState, attack, "Ataque", "Attack");
+            if (sword != null)
+                AddAttackState(machine, idleState, walkState, sword, "AtaqueEspada", "AttackSword");
 
             EditorUtility.SetDirty(controller);
             AssetDatabase.SaveAssets();
             return controller;
+        }
+
+        private static void AddAttackState(UnityEditor.Animations.AnimatorStateMachine machine,
+            UnityEditor.Animations.AnimatorState idleState, UnityEditor.Animations.AnimatorState walkState,
+            AnimationClip clip, string stateName, string trigger)
+        {
+            var attackState = machine.AddState(stateName);
+            attackState.motion = clip;
+            attackState.writeDefaultValues = true;
+            attackState.tag = "Attack";
+
+            var idleToAttack = idleState.AddTransition(attackState);
+            idleToAttack.hasExitTime = false;
+            idleToAttack.duration = 0.08f;
+            idleToAttack.AddCondition(UnityEditor.Animations.AnimatorConditionMode.If, 0f, trigger);
+
+            var walkToAttack = walkState.AddTransition(attackState);
+            walkToAttack.hasExitTime = false;
+            walkToAttack.duration = 0.08f;
+            walkToAttack.AddCondition(UnityEditor.Animations.AnimatorConditionMode.If, 0f, trigger);
+
+            var attackToIdle = attackState.AddTransition(idleState);
+            attackToIdle.hasExitTime = true;
+            attackToIdle.exitTime = 1f;
+            attackToIdle.duration = 0.12f;
+            attackToIdle.AddCondition(UnityEditor.Animations.AnimatorConditionMode.Less, 0.1f, "Speed");
+
+            var attackToWalk = attackState.AddTransition(walkState);
+            attackToWalk.hasExitTime = true;
+            attackToWalk.exitTime = 1f;
+            attackToWalk.duration = 0.12f;
+            attackToWalk.AddCondition(UnityEditor.Animations.AnimatorConditionMode.Greater, 0.1f, "Speed");
         }
 
         // Material toon do personagem: mantém a textura pintada do FBX e aplica

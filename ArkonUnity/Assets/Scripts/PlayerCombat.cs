@@ -18,6 +18,7 @@ namespace Arkon
         private float _lanceCooldown;
 
         private const string AttackTrigger = "Attack";
+        private const string SwordAttackTrigger = "AttackSword";
         private const string AttackStateTag = "Attack";
 
         private bool _despertarActive;
@@ -109,7 +110,7 @@ namespace Arkon
         private void TriggerSlash()
         {
             _slashCooldown = 0.34f;
-            PlayUnarmedAttack();
+            PlayAttack();
             Vector3 dir = _player.AimDirection;
             float dmg = IsInsideDespertar(transform.position) ? 26f : 20f;
 
@@ -129,14 +130,14 @@ namespace Arkon
             }
         }
 
-        // Uppercut desarmado: só toca com o slot de arma vazio e não reinicia
-        // enquanto o golpe anterior está em execução.
-        private void PlayUnarmedAttack()
+        // Golpe conforme o equipamento: uppercut desarmado, corte horizontal com
+        // espada. Não reinicia enquanto o golpe anterior está em execução.
+        private void PlayAttack()
         {
             if (_animator == null) return;
-            if (_inventory != null && _inventory.IsWeaponEquipped) return;
             if (_animator.GetCurrentAnimatorStateInfo(0).IsTag(AttackStateTag)) return;
-            _animator.SetTrigger(AttackTrigger);
+            bool armed = _inventory != null && _inventory.IsWeaponEquipped;
+            _animator.SetTrigger(armed ? SwordAttackTrigger : AttackTrigger);
         }
 
         private void TriggerLance()
