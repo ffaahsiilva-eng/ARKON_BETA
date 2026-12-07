@@ -26,8 +26,6 @@ namespace Arkon
 
         public Vector3 AimDirection { get; private set; } = Vector3.forward;
         public bool IsDead => _dead;
-        /// Velocidade horizontal real do CharacterController (m/s), usada pela animação.
-        public float PlanarSpeed { get; private set; }
 
         private void Start()
         {
@@ -78,7 +76,6 @@ namespace Arkon
             if (InventoryUI.BlockingInput)
             {
                 if (_cc != null) _cc.Move(new Vector3(0f, -4f, 0f) * Time.deltaTime);
-                PlanarSpeed = 0f;
                 return;
             }
 
@@ -122,9 +119,6 @@ namespace Arkon
 
             move.y = -4f;
             _cc.Move(move * Time.deltaTime);
-            Vector3 planarVelocity = _cc.velocity;
-            planarVelocity.y = 0f;
-            PlanarSpeed = planarVelocity.magnitude;
         }
 
         public bool TryConsumeEnergy(float amount)

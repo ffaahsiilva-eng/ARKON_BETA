@@ -22,7 +22,6 @@ namespace Arkon
         private ArkonPlayer _player;
         private CharacterController _cc;
         private Camera _cam;
-        private Animator _animator;
 
         private bool _aggro;
         private float _attackCooldown = 0.8f;
@@ -38,7 +37,6 @@ namespace Arkon
         private float _patrolWaitTimer;
         private float _patrolStuckTimer;
         private Vector3 _patrolLastPos;
-        private float _walkSpeed = 2.2f;
 
         private void Start()
         {
@@ -46,10 +44,6 @@ namespace Arkon
             _cc = GetComponent<CharacterController>();
             _cam = Camera.main;
 
-            if (visualRoot != null)
-            {
-                _animator = visualRoot.GetComponentInChildren<Animator>(true);
-            }
             if (alertIcon != null) alertIcon.SetActive(false);
             if (hpBarRoot != null) hpBarRoot.SetActive(false);
             if (hpBarFill != null) _hpFillScale = hpBarFill.localScale;
@@ -95,9 +89,6 @@ namespace Arkon
             Vector3 move = _knockbackVel;
             _knockbackVel = Vector3.Lerp(_knockbackVel, Vector3.zero, 1f - Mathf.Exp(-10f * Time.deltaTime));
 
-            bool walking = false;
-            bool attacked = false;
-
             if (_aggro)
             {
                 Vector3 dir = dist > 0.01f ? toPlayer / dist : Vector3.forward;
@@ -107,27 +98,17 @@ namespace Arkon
                 if (dist > attackRange)
                 {
                     move += dir * moveSpeed;
-                    walking = true;
-                    _walkSpeed = moveSpeed;
                 }
                 else if (_attackCooldown <= 0f)
                 {
                     _attackCooldown = 1.15f;
-                    if (_animator != null)
-                    {
-                        _animator.speed = 1f;
-                        _animator.SetTrigger("Attack");
-                        attacked = true;
-                    }
                     _player.TakeDamage(damage);
                 }
             }
             else
             {
-                PatrolStep(ref move, ref walking);
+                PatrolStep(ref move);
             }
-
-            UpdateAnimation(walking, attacked);
 
             move.y = -4f;
             if (_cc != null) _cc.Move(move * Time.deltaTime);
@@ -159,19 +140,9 @@ namespace Arkon
                 Destroy(gameObject);
         }
 
-        private void UpdateAnimation(bool walking, bool attacking)
-        {
-            if (_animator == null) return;
-
-            _animator.SetFloat("Speed", walking ? 1f : 0f);
-            if (attacking) return;
-            // O clipe de andar tem passo fixo; acerta a cadência pela velocidade real.
-            _animator.speed = walking ? Mathf.Clamp(_walkSpeed / 2.2f, 0.55f, 1.5f) : 1f;
-        }
-
         // Ronda normal: caminha até o próximo ponto, para um instante e segue.
         // Se ficar preso em um canto, pula o ponto para não travar a rota.
-        private void PatrolStep(ref Vector3 move, ref bool walking)
+        private void PatrolStep(ref Vector3 move)
         {
             if (patrolPoints == null || patrolPoints.Length == 0) return;
 
@@ -198,8 +169,6 @@ namespace Arkon
                 visualRoot.rotation = Quaternion.Slerp(visualRoot.rotation, Quaternion.LookRotation(dir, Vector3.up), 6f * Time.deltaTime);
 
             move += dir * patrolSpeed;
-            walking = true;
-            _walkSpeed = patrolSpeed;
 
             _patrolStuckTimer += Time.deltaTime;
             if (_patrolStuckTimer > 2.2f)

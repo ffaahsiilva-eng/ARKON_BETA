@@ -23,12 +23,6 @@ namespace Arkon.Editor
         private const float LampHeight = 2.62f;
         private const string MonsterModelPath = "Assets/Models/MonstroKeron.glb";
         private const string MonsterMaterialPath = "Assets/Materials/MonstroKeronToon.mat";
-        private const string MonsterAvatarPath = "Assets/Models/KeronAvatar.asset";
-        private const string MonsterWalkFbx = "Assets/Animations/KeronAndando.fbx";
-        private const string MonsterAttackFbx = "Assets/Animations/KeronAtaque.fbx";
-        private const string MonsterWalkClipPath = "Assets/Animations/KeronWalk.anim";
-        private const string MonsterAttackClipPath = "Assets/Animations/KeronAttack.anim";
-        private const string MonsterControllerPath = "Assets/Animations/KeronMonster.controller";
 
         private static Shader LitShader => Shader.Find("Universal Render Pipeline/Lit");
         private static Shader UnlitShader => Shader.Find("Universal Render Pipeline/Unlit");
@@ -61,7 +55,6 @@ namespace Arkon.Editor
             var despertar = BuildDespertar(pal);
             var player = BuildPlayer(pal, hud, despertar.circle, despertar.light);
 
-            PrepareMonsterAnimation();
             BuildEnemies(pal);
             BuildCamera(player.transform);
             BuildPostProcessing();
@@ -768,10 +761,6 @@ namespace Arkon.Editor
             var visual = new GameObject("Visual").transform;
             visual.SetParent(root.transform, false);
 
-            var driver = root.AddComponent<PlayerAnimationDriver>();
-            driver.visualRoot = visual;
-            driver.speedParameter = "Speed";
-
             CreateGroundShadow(visual, 0.9f, pal);
 
             // Sigilo oculto sempre sob os pÃ©s do jogador, preso Ã  raiz (nÃ£o gira com o corpo).
@@ -962,168 +951,6 @@ namespace Arkon.Editor
             return root;
         }
 
-        // --------------------------------------------------- monster animation
-
-        // O Keron do GLB usa rig Tripo. Monta-se um Avatar humanóide para ele e o
-        // Unity retargeta os clipes Mixamo direto na pose de repouso do monstro,
-        // com os pés apoiados e as proporções corretas.
-        private static void PrepareMonsterAnimation()
-        {
-            EnsureDir("Assets/Animations");
-            ConfigureAnimationSource(MonsterWalkFbx, "KeronAndando", true);
-            ConfigureAnimationSource(MonsterAttackFbx, "KeronAtaque", false);
-
-            var walk = BakeKeronClip(MonsterWalkFbx, "KeronAndando", MonsterWalkClipPath, true);
-            var attack = BakeKeronClip(MonsterAttackFbx, "KeronAtaque", MonsterAttackClipPath, false);
-            if (walk == null)
-            {
-                Debug.LogWarning("[ArkonSceneBuilder] Clipe de andar do Keron não encontrado.");
-                return;
-            }
-
-            DeleteAssetIfExists(MonsterAvatarPath);
-
-            BuildMonsterController(walk, attack);
-        }
-
-        private static AnimationClip BakeKeronClip(string fbxPath, string clipName, string outPath, bool loop)
-        {
-            var source = LoadMonsterClip(fbxPath, clipName);
-            if (source == null) return null;
-            return HumanoidClipBaker.Bake(source, MonsterModelPath, ArkonHumanoidAvatar.RigKind.Keron, outPath, loop, 30);
-        }
-
-        private static void DeleteAssetIfExists(string path)
-        {
-            if (AssetDatabase.LoadAssetAtPath<Object>(path) != null) AssetDatabase.DeleteAsset(path);
-        }
-
-        private static void ConfigureAnimationSource(string path, string clipName, bool loop)
-        {
-            var importer = AssetImporter.GetAtPath(path) as ModelImporter;
-            if (importer == null) return;
-
-            bool changed = false;
-            if (importer.animationType != ModelImporterAnimationType.Human)
-            {
-                importer.animationType = ModelImporterAnimationType.Human;
-                changed = true;
-            }
-            if (importer.avatarSetup != ModelImporterAvatarSetup.CreateFromThisModel)
-            {
-                importer.avatarSetup = ModelImporterAvatarSetup.CreateFromThisModel;
-                changed = true;
-            }
-            if (!importer.importAnimation)
-            {
-                importer.importAnimation = true;
-                changed = true;
-            }
-
-            var clips = importer.clipAnimations;
-            if (clips == null || clips.Length == 0) clips = importer.defaultClipAnimations;
-            if (clips != null && clips.Length > 0)
-            {
-                if (clips[0].name != clipName || clips[0].loopTime != loop)
-                {
-                    clips[0].name = clipName;
-                    clips[0].loopTime = loop;
-                    clips[0].loopPose = false;
-                    importer.clipAnimations = clips;
-                    changed = true;
-                }
-            }
-
-            if (changed) importer.SaveAndReimport();
-        }
-
-        private static AnimationClip LoadMonsterClip(string path, string clipName)
-        {
-            foreach (var asset in AssetDatabase.LoadAllAssetsAtPath(path))
-            {
-                var clip = asset as AnimationClip;
-                if (clip != null && clip.name == clipName) return clip;
-            }
-            return null;
-        }
-
-        private static Transform FindByName(Transform root, string name)
-        {
-            foreach (var t in root.GetComponentsInChildren<Transform>(true))
-                if (t.name == name) return t;
-            return null;
-        }
-
-        // ------------------------------------------------------- monster avatar
-
-        // Clipes Mixamo retargetados pelo Avatar do Keron (sem assar frames).
-        private static void BuildMonsterController(AnimationClip walk, AnimationClip attack)
-        {
-            var controller = AssetDatabase.LoadAssetAtPath<UnityEditor.Animations.AnimatorController>(MonsterControllerPath);
-            if (controller != null)
-            {
-                bool upToDate = controller.parameters.Length == 2;
-                if (upToDate)
-                {
-                    foreach (var entry in controller.layers[0].stateMachine.states)
-                    {
-                        var state = entry.state;
-                        if (state.name == "Andando" && state.motion != walk) upToDate = false;
-                        if (state.name == "Atacar" && state.motion != attack) upToDate = false;
-                    }
-                }
-                if (upToDate) return;
-                AssetDatabase.DeleteAsset(MonsterControllerPath);
-            }
-
-            controller = UnityEditor.Animations.AnimatorController.CreateAnimatorControllerAtPath(MonsterControllerPath);
-            controller.AddParameter("Speed", AnimatorControllerParameterType.Float);
-            controller.AddParameter("Attack", AnimatorControllerParameterType.Trigger);
-
-            var machine = controller.layers[0].stateMachine;
-            var idle = machine.AddState("Parado");
-            idle.writeDefaultValues = true;
-
-            var walkState = machine.AddState("Andando");
-            walkState.motion = walk;
-
-            var attackState = machine.AddState("Atacar");
-            if (attack != null) attackState.motion = attack;
-
-            machine.defaultState = idle;
-
-            var idleToWalk = idle.AddTransition(walkState);
-            idleToWalk.hasExitTime = false;
-            idleToWalk.duration = 0.12f;
-            idleToWalk.AddCondition(UnityEditor.Animations.AnimatorConditionMode.Greater, 0.1f, "Speed");
-
-            var walkToIdle = walkState.AddTransition(idle);
-            walkToIdle.hasExitTime = false;
-            walkToIdle.duration = 0.12f;
-            walkToIdle.AddCondition(UnityEditor.Animations.AnimatorConditionMode.Less, 0.1f, "Speed");
-
-            if (attack != null)
-            {
-                var idleToAttack = idle.AddTransition(attackState);
-                idleToAttack.hasExitTime = false;
-                idleToAttack.duration = 0.08f;
-                idleToAttack.AddCondition(UnityEditor.Animations.AnimatorConditionMode.If, 0f, "Attack");
-
-                var walkToAttack = walkState.AddTransition(attackState);
-                walkToAttack.hasExitTime = false;
-                walkToAttack.duration = 0.08f;
-                walkToAttack.AddCondition(UnityEditor.Animations.AnimatorConditionMode.If, 0f, "Attack");
-
-                var attackToIdle = attackState.AddTransition(idle);
-                attackToIdle.hasExitTime = true;
-                attackToIdle.exitTime = 0.92f;
-                attackToIdle.duration = 0.1f;
-            }
-
-            EditorUtility.SetDirty(controller);
-            AssetDatabase.SaveAssets();
-        }
-
         // ----------------------------------------------------------------- monsters
 
         // Troca o visual procedural pelo GLB do Keron, com material toon (contorno
@@ -1187,17 +1014,9 @@ namespace Arkon.Editor
                 if (skin != null) skin.updateWhenOffscreen = true;
             }
 
-            // Andar/atacar do Keron: clipes Mixamo assados no rig Tripo (retarget no
-            // editor). Em runtime o Animator fica sem avatar, só tocando as curvas.
-            var controller = AssetDatabase.LoadAssetAtPath<RuntimeAnimatorController>(MonsterControllerPath);
-            if (controller != null)
-            {
-                var animator = model.AddComponent<Animator>();
-                animator.avatar = null;
-                animator.runtimeAnimatorController = controller;
-                animator.applyRootMotion = false;
-                animator.cullingMode = AnimatorCullingMode.AlwaysAnimate;
-            }
+            // Sem animação por enquanto: os monstros ficam na pose de repouso do GLB.
+            var animator = model.GetComponent<Animator>();
+            if (animator != null) Object.DestroyImmediate(animator);
         }
 
         private static Material BuildMonsterMaterial(Renderer[] renderers)
@@ -1229,16 +1048,16 @@ namespace Arkon.Editor
             var shader = Shader.Find("Arkon/ToonOutline");
             if (shader != null && mat.shader != shader) mat.shader = shader;
             mat.SetColor("_BaseColor", new Color(1.5f, 1.5f, 1.55f, 1f));
-            mat.SetColor("_Color", new Color(2.6f, 2.45f, 2.55f, 1f));
+            mat.SetColor("_Color", Color.white);
             mat.SetColor("_OutlineColor", new Color(0.06f, 0.05f, 0.07f, 1f));
             mat.SetFloat("_OutlineWidth", 0.010f);
-            mat.SetColor("_ShadowTint", new Color(0.88f, 0.86f, 1.00f, 1f));
-            mat.SetColor("_RimColor", new Color(0.30f, 0.26f, 0.40f, 1f));
-            mat.SetFloat("_RimPower", 2.8f);
-            // A textura do Keron é muito escura (média ~0.14): sem um mínimo de
-            // emissão ele vira silhueta preta na luz da cena.
-            mat.SetColor("_Emission", new Color(0.035f, 0.030f, 0.050f, 1f));
-            mat.SetFloat("_Saturation", 1.5f);
+            mat.SetColor("_ShadowTint", new Color(0.72f, 0.74f, 0.84f, 1f));
+            mat.SetColor("_RimColor", new Color(0.08f, 0.06f, 0.03f, 1f));
+            mat.SetFloat("_RimPower", 3.4f);
+            // A textura do Keron é escura (média ~0.14): o tom escuro com sombra
+            // clara é o que dá o volume do monstro sem estourar.
+            mat.SetColor("_Emission", new Color(0.008f, 0.006f, 0.010f, 1f));
+            mat.SetFloat("_Saturation", 1.15f);
         }
 
         // ------------------------------------------------------------------ camera
